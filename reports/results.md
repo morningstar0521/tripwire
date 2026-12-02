@@ -24,6 +24,17 @@ Rule: review if p * amount * C_fn > (1 - p) * C_review, with C_fn = 1.0, C_revie
 |---|---|---|---|
 | 21.6% | 70.0% | 12.7% | 86.8% |
 
+## Sensitivity: rows with vel_cnt_7d above the train maximum (63)
+
+955 test rows (0 fraud) have values never seen in train.
+Same metrics with those rows excluded:
+
+| Metric | LogReg (all) | LogReg (excl.) | LightGBM (all) | LightGBM (excl.) |
+|---|---|---|---|---|
+| PR-AUC | 0.1665 | 0.3787 | 0.5885 | 0.5885 |
+| Recall @ 1% FPR | 0.0% | 30.6% | 50.3% | 50.2% |
+| Recall @ 0.5% FPR | 0.0% | 23.7% | 42.1% | 42.0% |
+
 ## Ablations (LightGBM, raw scores, test window)
 
 | Model | Features | PR-AUC | Recall @ 1% FPR | Stopped by |
