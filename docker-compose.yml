@@ -1,0 +1,109 @@
+x-ep: &ep
+  image: ghcr.io/morningstar0521/idempotent-event-processor:v1.1
+  environment: &ep-env
+    NODE_ENV: development
+    DATABASE_URL: postgres://postgres:postgres@postgres:5432/events
+    REDIS_URL: redis://redis:6379/0
+    API_KEY: ${EP_API_KEY:-change-me}
+  depends_on: &ep-deps
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    ep-migrate: { condition: service_completed_successfully }
+  restart: unless-stopped
+
+services:
+  redis:
+    image: redis:7
+    command: ['redis-server', '--appendonly', 'yes']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      retries: 10
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: events            # upstream DB
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d:ro   # creates the tripwire DB
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d events']
+      interval: 5s
+      retries: 10
+
+  # ---- Upstream: Idempotent Event Processor (pinned image, no source here) ----
+  ep-migrate:
+    image: ghcr.io/morningstar0521/idempotent-event-processor:v1.1
+    entrypoint: ['node', 'dist/bin/migrate.js']
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/events
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  ep-api:
+    <<: *ep
+    environment:
+      <<: *ep-env
+      CMD: api
+      PORT: 3000
+    ports: ['3000:3000']
+
+  ep-relay:
+    <<: *ep
+    environment:
+      <<: *ep-env
+      CMD: relay
+      FANOUT_STREAM: events:fanout
+      FANOUT_MAXLEN: '1000000'
+
+  ep-worker:
+    <<: *ep
+    environment:
+      <<: *ep-env
+      CMD: worker
+
+  # ---- Tripwire ----
+  scorer:
+    build: ./scoring-service
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/tripwire
+      STREAM_REDIS_URL: redis://redis:6379/0       # read events:fanout
+      FEATURE_REDIS_URL: redis://redis:6379/1      # Tripwire-owned feature store
+      FANOUT_STREAM: events:fanout
+      CONSUMER_GROUP: fraud
+      EP_API_URL: http://ep-api:3000/v1
+      EP_API_KEY: ${EP_API_KEY:-change-me}
+      MODEL_DIR: /models/champion
+    volumes:
+      - ./artifacts:/models:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      ep-api: { condition: service_started }
+    restart: unless-stopped
+
+  replayer:
+    build: ./replayer
+    environment:
+      EP_API_URL: http://ep-api:3000/v1
+      EP_API_KEY: ${EP_API_KEY:-change-me}
+      FEATURE_REDIS_URL: redis://redis:6379/1
+      DATA_DIR: /data
+      REPLAY_RATE: '50'              # events per second
+      REPLAY_WINDOW: test            # train | val | cal | test | drift
+    volumes:
+      - ./data:/data:ro              # filled by `make data` (Kaggle CLI, your credentials)
+    depends_on:
+      scorer: { condition: service_started }
+    profiles: ['replay']             # run explicitly: docker compose --profile replay up
+
+  dashboard:
+    build: ./dashboard
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/tripwire
+    ports: ['8501:8501']
+    depends_on:
+      postgres: { condition: service_healthy }
