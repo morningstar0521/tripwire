@@ -45,3 +45,10 @@ def test_reliability_table_counts_and_means():
     first = next(b for b in t if b["bin_low"] == 0.0)
     assert first["mean_predicted"] == pytest.approx(0.05)
     assert first["observed_rate"] == pytest.approx(0.5)
+
+
+def test_out_of_train_range_mask():
+    from training.metrics import out_of_train_range
+    train = np.array([0.0, 3.0, np.nan, 13.0])
+    test = np.array([5.0, 14.0, np.nan, 630.0, 13.0])
+    assert out_of_train_range(train, test).tolist() == [False, True, False, True, False]

@@ -16,14 +16,16 @@ import json
 from pathlib import Path
 
 import joblib
+import numpy as np
 import pandas as pd
 from sklearn.metrics import brier_score_loss
 
 from training.dataset import frame_from_meta
-from training.metrics import fraud_amount_caught, ranking_metrics, reliability_table
+from training.metrics import fraud_amount_caught, out_of_train_range, ranking_metrics, reliability_table
 from training.threshold import ASSUMPTIONS, flag_for_review
 from training.train import load_lgbm
 
+SENSITIVITY_FEATURE = "vel_cnt_7d"
 WINDOW_LABEL = "test window = latest 7.5% by TransactionDT (time-ordered split, no shuffling)"
 
 
@@ -82,9 +84,20 @@ def main(argv: list[str] | None = None) -> None:
         "reliability_calibrated": reliability_table(y, p),
     })
     models = {"lightgbm": lgbm}
+    scores = {"lightgbm": raw}
     if (champ / "lr.joblib").exists():
         lr = joblib.load(champ / "lr.joblib")
-        models["logreg"] = ranking_metrics(y, lr.predict_proba(frame_from_meta(test, meta))[:, 1])
+        scores["logreg"] = lr.predict_proba(frame_from_meta(test, meta))[:, 1]
+        models["logreg"] = ranking_metrics(y, scores["logreg"])
+
+    # Sensitivity: rows whose feature value is above anything seen in the train window.
+    train_col = pd.read_parquet(Path(args.processed) / "train.parquet", columns=[SENSITIVITY_FEATURE])
+    oor = out_of_train_range(train_col[SENSITIVITY_FEATURE].to_numpy(), test[SENSITIVITY_FEATURE].to_numpy())
+    sensitivity = {"feature": SENSITIVITY_FEATURE, "train_max": float(np.nanmax(train_col[SENSITIVITY_FEATURE])),
+                   "n_rows": int(oor.sum()), "fraud_in_rows": int(y[oor].sum()), "excluded": {}}
+    keep = ~oor
+    if oor.any() and len(np.unique(y[keep])) == 2:
+        sensitivity["excluded"] = {name: ranking_metrics(y[keep], sc[keep]) for name, sc in scores.items()}
 
     ablations = {}
     abl_dir = Path(args.ablations_dir)
@@ -102,6 +115,7 @@ def main(argv: list[str] | None = None) -> None:
         "seed": meta["lgbm_params"]["seed"], "versions": meta["versions"], "git_sha": meta["git_sha"],
         "machine": meta["machine"], "lgbm_train": meta["lgbm"], "lr_train": meta.get("lr"),
         "calibration": calibration, "threshold": ASSUMPTIONS, "models": models, "ablations": ablations,
+        "sensitivity_out_of_train_range": sensitivity,
         "n_features": len(meta["features"]),
     }
     (champ / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str))
@@ -133,6 +147,18 @@ def main(argv: list[str] | None = None) -> None:
         f"| {_fmt(lgbm['precision_at_cost_threshold'], True)} | {_fmt(lgbm['recall_at_cost_threshold'], True)} | "
         f"{_fmt(lgbm['review_rate'], True)} | {_fmt(lgbm['fraud_amount_caught'], True)} |",
     ]
+    lines += ["", f"## Sensitivity: rows with {SENSITIVITY_FEATURE} above the train maximum "
+              f"({sensitivity['train_max']:.0f})", "",
+              f"{sensitivity['n_rows']:,} test rows ({sensitivity['fraud_in_rows']} fraud) have values never seen in train."]
+    if sensitivity["excluded"]:
+        ex = sensitivity["excluded"]
+        lines += ["Same metrics with those rows excluded:", "",
+                  "| Metric | LogReg (all) | LogReg (excl.) | LightGBM (all) | LightGBM (excl.) |", "|---|---|---|---|---|"]
+        for label, key, pct in [("PR-AUC", "pr_auc", False), ("Recall @ 1% FPR", "recall_at_1pct_fpr", True),
+                                ("Recall @ 0.5% FPR", "recall_at_0_5pct_fpr", True)]:
+            lr_all, lr_ex = lr_m.get(key), ex.get("logreg", {}).get(key)
+            lines.append(f"| {label} | {_fmt(lr_all, pct)} | {_fmt(lr_ex, pct)} | {_fmt(lgbm[key], pct)} | "
+                         f"{_fmt(ex['lightgbm'][key], pct)} |")
     if ablations:
         lines += ["", "## Ablations (LightGBM, raw scores, test window)", "",
                   "| Model | Features | PR-AUC | Recall @ 1% FPR | Stopped by |", "|---|---|---|---|---|",

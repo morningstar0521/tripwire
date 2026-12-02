@@ -40,3 +40,10 @@ def reliability_table(y: np.ndarray, p: np.ndarray, bins: int = 10) -> list[dict
             "observed_rate": float(y[m].mean()) if n else None,
         })
     return table
+
+
+def out_of_train_range(train_values: np.ndarray, test_values: np.ndarray) -> np.ndarray:
+    """True where a test value is above the largest value seen in train (NaN is never out of range)."""
+    upper = np.nanmax(train_values)
+    with np.errstate(invalid="ignore"):
+        return np.asarray(test_values, dtype=float) > upper

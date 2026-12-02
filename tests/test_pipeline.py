@@ -26,6 +26,9 @@ def test_pipeline_end_to_end(tmp_path):
     assert "logreg" in m["models"]
     assert "no_velocity" in m["ablations"]
     assert m["calibration"]["chosen"] in {"isotonic", "platt"}
+    sens = m["sensitivity_out_of_train_range"]
+    assert sens["feature"] == "vel_cnt_7d" and sens["n_rows"] >= 0
+    assert "Sensitivity" in report.read_text()
 
     text = report.read_text()
     assert "latest 7.5% by TransactionDT" in text
