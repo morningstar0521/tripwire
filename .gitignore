@@ -1,0 +1,11 @@
+# IEEE-CIS data and anything derived from it is never committed (competition rules 7A/7B)
+data/
+artifacts/
+# local
+.venv/
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+.ruff_cache/
