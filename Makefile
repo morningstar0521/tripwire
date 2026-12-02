@@ -2,7 +2,7 @@ PY ?= python3
 COMP := ieee-fraud-detection
 RAW := data/raw
 
-.PHONY: data prep fixture prep-fixture train ablations calibrate evaluate m2 test
+.PHONY: data prep fixture prep-fixture train ablations calibrate evaluate package m2 test
 
 ## Download the labelled IEEE-CIS train files with YOUR Kaggle credentials.
 ## Accept the competition rules on Kaggle first. Data is never committed.
@@ -31,8 +31,12 @@ calibrate:
 evaluate:
 	$(PY) -m training.evaluate
 
+## threshold.json + reference_stats.json + MANIFEST.sha256 (scorer verifies hashes at startup)
+package:
+	$(PY) -m training.package --model-dir artifacts/champion
+
 ## Whole M2 run, in order
-m2: train ablations calibrate evaluate
+m2: train ablations calibrate evaluate package
 
 fixture:
 	$(PY) -m fixtures.make_fixture

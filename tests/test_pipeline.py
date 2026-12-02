@@ -1,7 +1,7 @@
 """End-to-end on the synthetic fixture: prep -> train -> ablation -> calibrate -> evaluate."""
 import json
 
-from training import calibrate, evaluate, prep, train
+from training import calibrate, evaluate, package, prep, train
 
 
 def test_pipeline_end_to_end(tmp_path):
@@ -29,6 +29,14 @@ def test_pipeline_end_to_end(tmp_path):
     sens = m["sensitivity_out_of_train_range"]
     assert sens["feature"] == "vel_cnt_7d" and sens["n_rows"] >= 0
     assert "Sensitivity" in report.read_text()
+
+    package.main(["--processed", str(processed), "--model-dir", str(champ)])
+    package.verify_manifest(champ)
+    ref = json.loads((champ / "reference_stats.json").read_text())
+    assert 1 <= len(ref["features"]) <= 10
+    assert ref["score_reference"]["window"] == "val"
+    thr = json.loads((champ / "threshold.json").read_text())
+    assert thr["label"].startswith("ASSUMPTION")
 
     text = report.read_text()
     assert "latest 7.5% by TransactionDT" in text
