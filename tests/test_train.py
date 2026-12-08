@@ -64,3 +64,11 @@ def test_ablation_changes_feature_set(windows):
     no_vel = prepare(windows, drop_velocity=True)
     assert len(no_vel["features"]) < len(full["features"])
     assert not any(c.startswith("vel_") for c in no_vel["features"])
+
+
+def test_seed_changes_model_and_is_recorded(windows):
+    data = prepare(windows)
+    a = train_lgbm(data, seed=42)
+    b = train_lgbm(data, seed=7)
+    assert a["seed"] == 42 and b["seed"] == 7
+    assert not np.array_equal(a["booster"].predict(data["X"]["test"]), b["booster"].predict(data["X"]["test"]))

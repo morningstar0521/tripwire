@@ -62,16 +62,16 @@ EARLY_STOPPING_ROUNDS = 200
 
 
 def train_lgbm(data: dict, num_boost_round: int = NUM_BOOST_ROUND,
-               early_stopping_rounds: int = EARLY_STOPPING_ROUNDS) -> dict:
+               early_stopping_rounds: int = EARLY_STOPPING_ROUNDS, seed: int = PARAMS["seed"]) -> dict:
     dtrain = lgb.Dataset(data["X"]["train"], data["y"]["train"], free_raw_data=False)
     dval = lgb.Dataset(data["X"]["val"], data["y"]["val"], reference=dtrain, free_raw_data=False)
     booster = lgb.train(
-        PARAMS, dtrain, num_boost_round=num_boost_round, valid_sets=[dval], valid_names=["val"],
+        {**PARAMS, "seed": seed}, dtrain, num_boost_round=num_boost_round, valid_sets=[dval], valid_names=["val"],
         callbacks=[lgb.early_stopping(early_stopping_rounds, verbose=False)],
     )
     best = booster.best_iteration or booster.current_iteration()
     val_pred = booster.predict(data["X"]["val"], num_iteration=best)
-    return {"booster": booster, "best_iteration": int(best),
+    return {"booster": booster, "best_iteration": int(best), "seed": int(seed),
             "val_pr_auc": float(average_precision_score(data["y"]["val"], val_pred))}
 
 
@@ -112,6 +112,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--drop-identity", action="store_true")
     parser.add_argument("--drop-velocity", action="store_true")
     parser.add_argument("--skip-lr", action="store_true")
+    parser.add_argument("--seed", type=int, default=PARAMS["seed"])
     args = parser.parse_args(argv)
 
     processed, out = Path(args.processed), Path(args.out)
@@ -122,13 +123,13 @@ def main(argv: list[str] | None = None) -> None:
     meta = {
         "split": json.loads((processed / "split.json").read_text()),
         "drop_identity": args.drop_identity, "drop_velocity": args.drop_velocity,
-        "features": data["features"], "categories": data["categories"], "lgbm_params": PARAMS,
+        "features": data["features"], "categories": data["categories"], "lgbm_params": {**PARAMS, "seed": args.seed},
         "versions": {"python": platform.python_version(), "lightgbm": lgb.__version__,
                      "sklearn": sklearn.__version__, "pandas": pd.__version__, "numpy": np.__version__},
         "git_sha": _git_sha(), "machine": platform.platform(),
     }
     t0 = time.time()
-    lgbm = train_lgbm(data)
+    lgbm = train_lgbm(data, seed=args.seed)
     stopped = "early_stopping" if lgbm["best_iteration"] + EARLY_STOPPING_ROUNDS < NUM_BOOST_ROUND else "round_cap"
     meta["lgbm"] = {"best_iteration": lgbm["best_iteration"], "val_pr_auc": lgbm["val_pr_auc"],
                     "train_seconds": round(time.time() - t0, 1), "num_boost_round": NUM_BOOST_ROUND,

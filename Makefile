@@ -2,7 +2,7 @@ PY ?= python3
 COMP := ieee-fraud-detection
 RAW := data/raw
 
-.PHONY: data prep fixture prep-fixture train ablations calibrate evaluate package m2 test
+.PHONY: data prep fixture prep-fixture train ablations calibrate evaluate package m2 seeds seed-report test
 
 ## Download the labelled IEEE-CIS train files with YOUR Kaggle credentials.
 ## Accept the competition rules on Kaggle first. Data is never committed.
@@ -34,6 +34,19 @@ evaluate:
 ## threshold.json + reference_stats.json + MANIFEST.sha256 (scorer verifies hashes at startup)
 package:
 	$(PY) -m training.package --model-dir artifacts/champion
+
+## Seed variance: 2 extra seeds per config (seed 42 = champion + ablations). LightGBM only, ~30-40 min.
+SEEDS := 7 123
+seeds:
+	for s in $(SEEDS); do \
+	  $(PY) -m training.train --skip-lr --seed $$s --out artifacts/seeds/full_s$$s && \
+	  $(PY) -m training.train --skip-lr --seed $$s --drop-identity --out artifacts/seeds/no_identity_s$$s && \
+	  $(PY) -m training.train --skip-lr --seed $$s --drop-velocity --out artifacts/seeds/no_velocity_s$$s || exit 1; \
+	done
+
+seed-report:
+	$(PY) -m training.seed_report --include full:42:artifacts/champion \
+	  no_identity:42:artifacts/ablations/no_identity no_velocity:42:artifacts/ablations/no_velocity
 
 ## Whole M2 run, in order
 m2: train ablations calibrate evaluate package
