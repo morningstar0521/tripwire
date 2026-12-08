@@ -2,7 +2,7 @@ PY ?= python3
 COMP := ieee-fraud-detection
 RAW := data/raw
 
-.PHONY: data prep fixture prep-fixture train ablations calibrate evaluate package m2 seeds seed-report test
+.PHONY: data prep fixture prep-fixture train ablations calibrate evaluate package m2 seeds seed-report notebook-check test
 
 ## Download the labelled IEEE-CIS train files with YOUR Kaggle credentials.
 ## Accept the competition rules on Kaggle first. Data is never committed.
@@ -47,6 +47,10 @@ seeds:
 seed-report:
 	$(PY) -m training.seed_report --include full:42:artifacts/champion \
 	  no_identity:42:artifacts/ablations/no_identity no_velocity:42:artifacts/ablations/no_velocity
+
+## Run training/notebooks/01_walkthrough.ipynb headless and compare its numbers with metrics.json
+notebook-check:
+	$(PY) -m training.run_notebook
 
 ## Whole M2 run, in order
 m2: train ablations calibrate evaluate package
