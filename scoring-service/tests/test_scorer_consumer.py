@@ -168,3 +168,21 @@ def test_crash_before_insert_is_scored_once_after_restart(env):
 def test_chaos_hook_comes_from_env(monkeypatch):
     assert consumer.chaos_hook({}) is None
     assert callable(consumer.chaos_hook({"CHAOS_CRASH_AFTER_INSERT": "1"}))
+
+
+def test_same_event_two_model_versions_gives_two_rows(env):
+    """ML-side idempotency is per (event_id, model_version): a challenger scores the same event again."""
+    import copy
+
+    s, r, up, store = env
+    event_id = publish(r, up, 31)
+    s.run_once(block_ms=10)
+    challenger_info = copy.copy(s.info)
+    challenger_info.model_version = "challenger-000000000000"
+    r.xgroup_create(STREAM, "fraud-shadow", id="0")
+    challenger = consumer.Scorer(challenger_info, stream=r, features=r, upstream=up, store=store, stream_name=STREAM,
+                                 group="fraud-shadow", consumer_name="c2", role="challenger", claim_idle_ms=0)
+    challenger.run_once(block_ms=10)
+    challenger.run_once(block_ms=10)  # nothing new: still two rows
+    assert set(store.scores) == {(event_id, s.info.model_version), (event_id, "challenger-000000000000")}
+    assert store.scores[(event_id, "challenger-000000000000")]["role"] == "challenger"

@@ -1,0 +1,21 @@
+"""Repo style rules that CI enforces."""
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+LONG_DASHES = ("—", "–")  # em dash, en dash: use "-" or ":" instead
+
+
+def test_no_long_dashes_in_tracked_text_files():
+    files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+    bad = []
+    for name in files:
+        path = ROOT / name
+        if path.suffix in {".png", ".csv"} or not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        bad += [f"{name}:{i}" for i, line in enumerate(text.splitlines(), 1) if any(d in line for d in LONG_DASHES)]
+    assert not bad, bad
