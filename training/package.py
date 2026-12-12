@@ -1,7 +1,7 @@
 """Package the champion for serving: threshold.json, reference_stats.json, MANIFEST.sha256.
 
-reference_stats.json: binned train-window distributions of the top-10 features by
-LightGBM gain (for PSI drift), plus the calibrated-score distribution on the
+reference_stats.json: binned train-window distributions of the monitored features (top-10 by
+LightGBM gain + the velocity features, where the natural time drift shows up; for PSI), plus the calibrated-score distribution on the
 val window (score drift). These are statistics of IEEE-CIS data: never published.
 MANIFEST.sha256: sha256 of every serving artifact; the scorer verifies it at startup
 and refuses to start on any mismatch or missing file.
@@ -69,6 +69,12 @@ def write_manifest(model_dir: Path) -> None:
     (model_dir / MANIFEST_NAME).write_text("\n".join(lines) + "\n")
 
 
+def model_version(model_dir: Path) -> str:
+    """<dir name>-<first 12 hex of sha256(MANIFEST)>: changes whenever any serving file changes."""
+    digest = hashlib.sha256((Path(model_dir) / MANIFEST_NAME).read_bytes()).hexdigest()[:12]
+    return f"{Path(model_dir).name}-{digest}"
+
+
 def verify_manifest(model_dir: Path) -> None:
     model_dir = Path(model_dir)
     manifest = model_dir / MANIFEST_NAME
@@ -86,6 +92,7 @@ def verify_manifest(model_dir: Path) -> None:
 def main(argv: list[str] | None = None) -> None:
     from training.dataset import frame_from_meta
     from training.train import load_lgbm
+    from tripwire_features.velocity import VELOCITY_COLUMNS
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--processed", default="data/processed")
@@ -97,9 +104,10 @@ def main(argv: list[str] | None = None) -> None:
 
     gain = dict(zip(booster.feature_name(), booster.feature_importance("gain")))
     top = [f for f, g in sorted(gain.items(), key=lambda kv: -kv[1]) if g > 0][:TOP_FEATURES]
-    train = pd.read_parquet(processed / "train.parquet", columns=top)
+    monitored = top + [v for v in VELOCITY_COLUMNS if v in meta["features"] and v not in top]
+    train = pd.read_parquet(processed / "train.parquet", columns=monitored)
     features = {f: (categorical_reference(train[f]) if f in meta["categories"] else numeric_reference(train[f]))
-                for f in top}
+                for f in monitored}
 
     val = pd.read_parquet(processed / "val.parquet")
     p_val = joblib.load(model_dir / "calibrator.joblib").predict(booster.predict(frame_from_meta(val, meta)))
@@ -107,7 +115,8 @@ def main(argv: list[str] | None = None) -> None:
     score_ref["window"] = "val"
 
     (model_dir / "reference_stats.json").write_text(json.dumps({
-        "window": "train", "top_features_by_gain": top, "features": features, "score_reference": score_ref,
+        "window": "train", "top_features_by_gain": top, "monitored_features": monitored, "features": features,
+        "score_reference": score_ref,
         "note": "Statistics of IEEE-CIS data. Never publish (competition rules 7A/7B).",
     }, indent=2))
     (model_dir / "threshold.json").write_text(json.dumps({

@@ -9,7 +9,6 @@ Startup checks, in order:
 """
 from __future__ import annotations
 
-import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,7 +19,7 @@ import numpy as np
 import pandas as pd
 import sklearn
 
-from training.package import MANIFEST_NAME, verify_manifest
+from training.package import model_version, verify_manifest
 
 PINNED = ("sklearn", "lightgbm", "pandas", "numpy")
 
@@ -44,12 +43,6 @@ def check_versions(meta: dict, runtime: dict[str, str] | None = None) -> None:
     if bad:
         raise StartupError("library version mismatch (pin the scorer image to the training versions): "
                            + "; ".join(bad))
-
-
-def model_version(model_dir: Path) -> str:
-    """<dir name>-<first 12 hex of sha256(MANIFEST)>: changes whenever any serving file changes."""
-    digest = hashlib.sha256((Path(model_dir) / MANIFEST_NAME).read_bytes()).hexdigest()[:12]
-    return f"{Path(model_dir).name}-{digest}"
 
 
 @dataclass

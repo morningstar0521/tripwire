@@ -2,14 +2,11 @@ import shutil
 
 import pytest
 
-from training import fixture_model
 
 
 @pytest.fixture(scope="session")
-def _built_fixture_model(tmp_path_factory):
-    out = tmp_path_factory.mktemp("models") / "fixture-model"
-    fixture_model.build(out)
-    return out
+def _built_fixture_model(fixture_model_dir):
+    return fixture_model_dir
 
 
 @pytest.fixture

@@ -33,7 +33,8 @@ def test_pipeline_end_to_end(tmp_path):
     package.main(["--processed", str(processed), "--model-dir", str(champ)])
     package.verify_manifest(champ)
     ref = json.loads((champ / "reference_stats.json").read_text())
-    assert 1 <= len(ref["features"]) <= 10
+    assert 1 <= len(ref["top_features_by_gain"]) <= 10
+    assert set(ref["features"]) == set(ref["monitored_features"]) >= set(ref["top_features_by_gain"])
     assert ref["score_reference"]["window"] == "val"
     thr = json.loads((champ / "threshold.json").read_text())
     assert thr["label"].startswith("ASSUMPTION")
