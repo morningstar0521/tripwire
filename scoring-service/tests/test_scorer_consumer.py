@@ -119,3 +119,52 @@ def test_score_store_sql_is_idempotent(fake_conn_cls):
     sql = " ".join(conn.sql())
     assert "ON CONFLICT (event_id, model_version) DO NOTHING" in sql
     assert "ON CONFLICT (event_id) DO UPDATE" in sql
+
+
+class Crash(BaseException):
+    """Stands in for the process dying (os._exit): not an Exception, so nothing catches it."""
+
+
+def _scorer(info, r, up, store, name, **kw):
+    return consumer.Scorer(info, stream=r, features=r, upstream=up, store=store, stream_name=STREAM, group=GROUP,
+                           consumer_name=name, max_attempts=3, claim_idle_ms=0, now_ms=lambda: 2_000.0, **kw)
+
+
+def test_crash_after_insert_before_ack_gives_one_row(env):
+    s, r, up, store = env
+    event_id = publish(r, up, 21)
+
+    def die(event_id):
+        raise Crash()
+
+    crashing = _scorer(s.info, r, up, store, "crashing", on_inserted=die)
+    with pytest.raises(Crash):
+        crashing.run_once(block_ms=10)
+    assert list(store.scores) == [(event_id, s.info.model_version)] and pending(r) == 1  # row in, no ACK
+
+    restarted = _scorer(s.info, r, up, store, "restarted")  # new process; claims the other consumer's entry
+    restarted.run_once(block_ms=10)
+    assert list(store.scores) == [(event_id, s.info.model_version)] and pending(r) == 0
+    assert store.failures == {}
+
+
+def test_crash_before_insert_is_scored_once_after_restart(env):
+    s, r, up, store = env
+    event_id = publish(r, up, 22)
+    original = store.insert_score
+
+    def die_on_insert(row):
+        raise Crash()
+
+    store.insert_score = die_on_insert
+    with pytest.raises(Crash):
+        _scorer(s.info, r, up, store, "crashing").run_once(block_ms=10)
+    assert store.scores == {} and pending(r) == 1
+    store.insert_score = original
+    _scorer(s.info, r, up, store, "restarted").run_once(block_ms=10)
+    assert list(store.scores) == [(event_id, s.info.model_version)] and pending(r) == 0
+
+
+def test_chaos_hook_comes_from_env(monkeypatch):
+    assert consumer.chaos_hook({}) is None
+    assert callable(consumer.chaos_hook({"CHAOS_CRASH_AFTER_INSERT": "1"}))

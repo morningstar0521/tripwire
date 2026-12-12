@@ -9,6 +9,7 @@ is ACKed (no silent drop).
 from __future__ import annotations
 
 import logging
+import os
 import time
 
 import httpx
@@ -65,13 +66,28 @@ class ScoreStore:
             " last_error = EXCLUDED.last_error, failed_at = now()", (event_id, attempts, last_error[:2000]))
 
 
+def chaos_hook(env):
+    """CHAOS_CRASH_AFTER_INSERT=1: the process exits right after its first INSERT, before XACK.
+    Used only by the smoke test to prove a redelivered message does not create a second row."""
+    if env.get("CHAOS_CRASH_AFTER_INSERT") != "1":
+        return None
+
+    def crash(event_id):
+        log.error("CHAOS: exiting after INSERT, before XACK (event %s)", event_id)
+        logging.shutdown()
+        os._exit(1)
+
+    return crash
+
+
 class Scorer:
     def __init__(self, info, *, stream, features, upstream, store, stream_name: str, group: str,
                  consumer_name: str, role: str = "champion", max_attempts: int = 5, claim_idle_ms: int = 30_000,
-                 now_ms=lambda: time.time() * 1000.0):
+                 now_ms=lambda: time.time() * 1000.0, on_inserted=None):
         self.info, self.stream, self.features, self.upstream, self.store = info, stream, features, upstream, store
         self.stream_name, self.group, self.consumer_name, self.role = stream_name, group, consumer_name, role
         self.max_attempts, self.claim_idle_ms, self.now_ms = max_attempts, claim_idle_ms, now_ms
+        self.on_inserted = on_inserted  # called after INSERT, before XACK (chaos testing)
         self.text_columns = set(info.meta["categories"])
         self.processed = 0
 
@@ -103,7 +119,7 @@ class Scorer:
             self.stream.xack(self.stream_name, self.group, msg_id)
             return
         try:
-            self.process(event_id, fields.get("type"))
+            outcome = self.process(event_id, fields.get("type"))
         except Exception as exc:
             attempts = self._deliveries(msg_id)
             error = f"{type(exc).__name__}: {exc}"
@@ -112,6 +128,9 @@ class Scorer:
                 return
             self.store.record_failure(event_id, attempts, error)  # if this fails, the message stays pending
             log.error("event %s gave up after %d attempts: %s", event_id, attempts, error)
+        else:
+            if outcome == "scored" and self.on_inserted is not None:
+                self.on_inserted(event_id)
         self.stream.xack(self.stream_name, self.group, msg_id)
         self.processed += 1
 
