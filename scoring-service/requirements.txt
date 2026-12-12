@@ -1,0 +1,13 @@
+# Pinned to the versions that trained artifacts/champion (train_meta.json "versions").
+# The calibrator is a pickle: a different scikit-learn may not load it. model.load_model
+# checks these at startup and refuses to start on a mismatch. Change pins only with a retrain.
+scikit-learn==1.9.1
+lightgbm==4.7.0
+pandas==3.1.2
+numpy==2.5.5
+scipy==1.18.1
+joblib==1.6.0
+pyarrow==26.0.1   # only used to build the fixture model at image build time
+fastapi==0.162.5
+uvicorn==0.54.0
+psycopg[binary]==3.3.10

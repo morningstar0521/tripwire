@@ -1,0 +1,54 @@
+"""Static checks on docker-compose.yml, Dockerfiles and .dockerignore (M4 gotchas)."""
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def compose():
+    return yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]
+
+
+def test_services_that_import_shared_code_build_from_repo_root():
+    s = compose()
+    assert s["scorer"]["build"] == {"context": ".", "dockerfile": "scoring-service/Dockerfile"}
+    assert s["replayer"]["build"] == {"context": ".", "dockerfile": "replayer/Dockerfile"}
+
+
+def test_scorer_defaults_to_fixture_model_and_mounts_artifacts_read_only():
+    scorer = compose()["scorer"]
+    assert scorer["environment"]["MODEL_DIR"] == "${TW_MODEL_DIR:-/opt/tripwire/fixture-model}"
+    assert "./artifacts:/models:ro" in scorer["volumes"]
+
+
+def test_tripwire_services_have_healthchecks_and_replayer_is_profiled():
+    s = compose()
+    for name in ["postgres", "redis", "scorer", "dashboard"]:
+        assert "healthcheck" in s[name], name
+    assert s["replayer"]["profiles"] == ["replay"]
+    assert s["dashboard"]["depends_on"]["scorer"] == {"condition": "service_healthy"}
+
+
+def test_docker_build_context_excludes_data_and_artifacts():
+    ignore = {line.strip().rstrip("/") for line in (ROOT / ".dockerignore").read_text().splitlines()}
+    assert {"data", "artifacts", ".venv", ".git"} <= ignore
+
+
+def test_dockerfiles_copy_only_named_source_dirs():
+    for dockerfile in ["scoring-service/Dockerfile", "dashboard/Dockerfile"]:
+        copies = [ln.split()[1:-1] for ln in (ROOT / dockerfile).read_text().splitlines() if ln.startswith("COPY ")]
+        sources = [src for srcs in copies for src in srcs]
+        assert sources, dockerfile
+        assert not any(src in {".", "./"} or src.startswith(("data", "artifacts")) for src in sources), dockerfile
+
+
+def test_scorer_image_pins_training_versions():
+    reqs = (ROOT / "scoring-service/requirements.txt").read_text()
+    for pin in ["scikit-learn==1.9.1", "lightgbm==4.7.0", "pandas==3.1.2", "numpy==2.5.5"]:
+        assert pin in reqs
+
+
+def test_db_init_points_at_scorer_migrations():
+    text = (ROOT / "db/init/00-create-tripwire-db.sql").read_text()
+    assert "scoring-service/migrations" in text and "db/migrations" not in text

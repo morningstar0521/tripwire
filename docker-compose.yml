@@ -67,7 +67,7 @@ services:
 
   # ---- Tripwire ----
   scorer:
-    build: ./scoring-service
+    build: { context: ., dockerfile: scoring-service/Dockerfile }   # imports tripwire_features/ + training/
     environment:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/tripwire
       STREAM_REDIS_URL: redis://redis:6379/0       # read events:fanout
@@ -76,17 +76,26 @@ services:
       CONSUMER_GROUP: fraud
       EP_API_URL: http://ep-api:3000/v1
       EP_API_KEY: ${EP_API_KEY:-change-me}
-      MODEL_DIR: /models/champion
+      # Default: fixture model baked into the image (synthetic data), so a clean clone starts.
+      # Real model: set TW_MODEL_DIR=/models/champion in .env after `make data prep m2`.
+      MODEL_DIR: ${TW_MODEL_DIR:-/opt/tripwire/fixture-model}
     volumes:
       - ./artifacts:/models:ro
+    ports: ['8000:8000']
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
       ep-api: { condition: service_started }
+    healthcheck:
+      test: ['CMD', 'python', '-c', "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
     restart: unless-stopped
 
   replayer:
-    build: ./replayer
+    build: { context: ., dockerfile: replayer/Dockerfile }   # will import tripwire_features/ (M5)
     environment:
       EP_API_URL: http://ep-api:3000/v1
       EP_API_KEY: ${EP_API_KEY:-change-me}
@@ -107,3 +116,11 @@ services:
     ports: ['8501:8501']
     depends_on:
       postgres: { condition: service_healthy }
+      scorer: { condition: service_healthy }       # scorer applies the tripwire schema
+    healthcheck:
+      test: ['CMD', 'python', '-c', "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped

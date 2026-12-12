@@ -1,0 +1,13 @@
+# IEEE-CIS data and anything derived from it never enters a Docker image (competition rules 7A/7B).
+data/
+artifacts/
+reports/
+training/notebooks/
+# local
+.venv/
+.git/
+.env
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+.DS_Store
