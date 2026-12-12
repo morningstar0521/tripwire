@@ -3,7 +3,7 @@ COMP := ieee-fraud-detection
 RAW := data/raw
 
 .PHONY: data prep fixture prep-fixture train ablations calibrate evaluate package m2 seeds seed-report notebook-check test \
-	fixture-model up down smoke
+	fixture-model up down smoke replay
 
 ## Download the labelled IEEE-CIS train files with YOUR Kaggle credentials.
 ## Accept the competition rules on Kaggle first. Data is never committed.
@@ -76,6 +76,10 @@ up:
 down:
 	docker compose down
 
-## M4: clean build, every service healthy/running, checks, then down -v (needs Docker)
+## Replay rows through the Event Processor (fixture by default; .env TW_DATA_DIR + REPLAY_WINDOW for real data)
+replay:
+	docker compose --profile replay run --rm replayer
+
+## M4 + M5: clean build, every service up, replay 1,000 fixture rows end to end, then down -v (needs Docker)
 smoke:
 	scripts/smoke.sh
