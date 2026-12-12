@@ -9,6 +9,8 @@ cd "$(dirname "$0")/.."
 
 export TW_MODEL_DIR=/opt/tripwire/fixture-model TW_DATA_DIR=/opt/tripwire/fixture-data
 export REPLAY_WINDOW=all REPLAY_LIMIT=1000 REPLAY_RATE=100 CLAIM_IDLE_MS=3000
+export LABEL_DELAY=0   # labels mature at once, so the shadow promotion test can run
+export TW_CHALLENGER_DIR=/opt/tripwire/fixture-challenger
 CHAOS=tripwire-smoke-chaos
 DC="docker compose -p tripwire-smoke"
 KEY="${EP_API_KEY:-change-me}"
@@ -35,7 +37,7 @@ ready() {
 }
 
 echo "== build + up"
-$DC --profile replay build || fail "build"   # up --build skips the profiled replayer
+$DC --profile replay --profile shadow build || fail "build"   # up --build skips profiled services
 $DC up -d --build || fail "compose up"
 
 echo "== wait (max ${TIMEOUT}s)"
@@ -185,5 +187,16 @@ echo "$out" | head -3
 n=$(q "SELECT count(*) FROM drift_reports")
 [ "$n" -ge 7 ] || fail "drift_reports rows: $n"
 echo "drift_reports rows: $n"
+
+echo "== shadow: fixture challenger scores the same events on group fraud-shadow"
+$DC --profile shadow up -d scorer-shadow >/dev/null || fail "start scorer-shadow"
+wait_healthy scorer-shadow
+wait_for "challenger scores" 1000 q "SELECT count(*) FROM scores WHERE role = 'challenger'"
+[ "$(q "SELECT count(*) FROM scores WHERE role = 'champion'")" = 1000 ] || fail "champion rows changed"
+[ "$(q "SELECT count(DISTINCT model_version) FROM scores")" = 2 ] || fail "challenger must have its own model_version"
+out=$($DC exec -T -e SHADOW_MIN_MATURED=500 scorer python -m monitoring.shadow 2>&1) || fail "shadow job: $out"
+echo "$out"
+[[ $out == *"PROMOTION TEST: "* ]] || fail "no promotion test result"
+[ "$(q "SELECT count(*) FROM decisions_log WHERE rule = 'promotion_test'")" = 1 ] || fail "promotion_test not logged"
 
 echo "SMOKE OK"
