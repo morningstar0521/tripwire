@@ -1,4 +1,4 @@
-"""Read-only queries on the tripwire DB for the dashboard header strip (DASHBOARD_SPEC)."""
+"""Read-only queries on the tripwire DB for the dashboard header strip."""
 from __future__ import annotations
 
 import psycopg

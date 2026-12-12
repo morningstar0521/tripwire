@@ -1,7 +1,7 @@
-"""Tripwire dashboard (M4 placeholder): header strip from the tripwire DB.
+"""Tripwire dashboard: header strip from the tripwire DB.
 
-The three panels in DASHBOARD_SPEC.md (score distribution, PSI, champion-challenger
-disagreement) arrive in M10. Read-only, no controls. Env: DATABASE_URL.
+Planned panels: score distribution, PSI per feature, champion-challenger disagreement.
+Read-only, no controls. Env: DATABASE_URL.
 """
 import os
 
@@ -24,4 +24,4 @@ else:
     c1.metric("Events scored", h["events_scored"])
     c2.metric("Score failures", h["score_failures"])
     c3.metric("Champion version", h["champion_version"] or "none yet")
-st.write("Panels (score distribution, PSI, champion vs challenger) come in M10.")
+st.write("Panels (score distribution, PSI, champion vs challenger) are not built yet.")

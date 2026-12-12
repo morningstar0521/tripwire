@@ -53,7 +53,7 @@ seed-report:
 notebook-check:
 	$(PY) -m training.run_notebook
 
-## Whole M2 run, in order
+## Whole training run, in order
 m2: train ablations calibrate evaluate package
 
 fixture:
@@ -80,6 +80,6 @@ down:
 replay:
 	docker compose --profile replay run --rm replayer
 
-## M4 + M5: clean build, every service up, replay 1,000 fixture rows end to end, then down -v (needs Docker)
+## Clean build, every service up, replay 1,000 fixture rows end to end, then down -v (needs Docker)
 smoke:
 	scripts/smoke.sh

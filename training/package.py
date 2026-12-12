@@ -1,7 +1,7 @@
 """Package the champion for serving: threshold.json, reference_stats.json, MANIFEST.sha256.
 
 reference_stats.json: binned train-window distributions of the top-10 features by
-LightGBM gain (for PSI drift, M7), plus the calibrated-score distribution on the
+LightGBM gain (for PSI drift), plus the calibrated-score distribution on the
 val window (score drift). These are statistics of IEEE-CIS data: never published.
 MANIFEST.sha256: sha256 of every serving artifact; the scorer verifies it at startup
 and refuses to start on any mismatch or missing file.

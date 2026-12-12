@@ -1,4 +1,4 @@
-"""Static checks on docker-compose.yml, Dockerfiles and .dockerignore (M4 gotchas)."""
+"""Static checks on docker-compose.yml, Dockerfiles and .dockerignore ."""
 from pathlib import Path
 
 import yaml
@@ -67,7 +67,7 @@ def test_smoke_dumps_logs_when_compose_up_fails():
 
 
 def test_images_make_copied_files_readable_before_dropping_root():
-    """Host files can be 0600 (they are on Shubh's Mac); COPY keeps that mode, so the
+    """Host files can be 0600 (they are on macOS here); COPY keeps that mode, so the
     non-root user could not read them (PermissionError on /app/training/dataset.py)."""
     for dockerfile in ["scoring-service/Dockerfile", "dashboard/Dockerfile", "replayer/Dockerfile"]:
         lines = (ROOT / dockerfile).read_text().splitlines()

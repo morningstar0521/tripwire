@@ -68,7 +68,7 @@
 - Both labelled "local, Docker Compose on <machine>".
 
 ## Artifacts (`artifacts/champion/`)
-- `model.txt` (LightGBM), `calibrator.pkl`, `threshold.json`
+- `model.txt` (LightGBM), `calibrator.joblib`, `threshold.json`
 - `metrics.json`: split boundaries (TransactionDT), seed, row counts, fraud rate
   per window, library versions, git SHA
 - `reference_stats.json`: binned distributions of top-10 features on train (for PSI)

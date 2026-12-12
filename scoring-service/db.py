@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
-LOCK_ID = 0x7472_6970  # "trip": serialises migrations if two scorers start together (M8 shadow)
+LOCK_ID = 0x7472_6970  # "trip": serialises migrations if two scorers start together (shadow scorer)
 
 
 def apply_migrations(conn, migrations_dir: Path = MIGRATIONS_DIR) -> list[str]:

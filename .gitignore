@@ -9,3 +9,14 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 .ruff_cache/
+# Local planning notes (not part of the published project)
+HANDOFF.md
+CHANGES.md
+PRD.md
+MILESTONES.md
+REPO_LAYOUT.md
+CI_PLAN.md
+DASHBOARD_SPEC.md
+DRIFT_SHADOW_RETRAIN.md
+event-processor/
+evidence/

@@ -46,7 +46,8 @@ API, like any other client.
    It contains no upstream source code.
 2. v1.1 added one generic, opt-in feature: a fan-out stream for downstream
    subscribers (`FANOUT_STREAM`, off by default). See
-   `event-processor/FANOUT_PATCH.md`. The upstream code does not reference
+   the [Idempotent Event Processor](https://github.com/morningstar0521/Idempotent-Event-Processor) repo.
+   The upstream code does not reference
    Tripwire. With the flag off, v1.1 behaves exactly like v1, so v1's chaos
    results remain valid.
 3. Why not a second consumer group on `events:stream`: the upstream worker runs

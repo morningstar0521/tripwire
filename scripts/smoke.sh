@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Compose smoke: build + up, wait for every service, check each one (M4), replay 1,000
-# synthetic fixture rows end to end (M5), then down -v.
-# Always uses the fixture model and fixture data baked into the images (CI_PLAN.md);
+# Compose smoke: build + up, wait for every service, check each one, replay 1,000
+# synthetic fixture rows end to end, then down -v.
+# Always uses the fixture model and fixture data baked into the images;
 # exported values override anything in .env.
 # KEEP=1 scripts/smoke.sh leaves the stack running for a look.
 set -euo pipefail
@@ -112,7 +112,7 @@ wait_for() {  # wait_for <label> <expected> <command...>
   echo "$label: $got"
 }
 
-echo "== M5: replay 1,000 fixture rows"
+echo "== replay 1,000 fixture rows"
 out=$($DC --profile replay run --rm -T replayer 2>&1) || fail "replayer run: $out"
 echo "$out" | tail -1
 [[ $out == *'"rows": 1000'* && $out == *'"created": 1000'* ]] || fail "replay summary"
@@ -130,7 +130,7 @@ q "SELECT 'e2e       ' || round(percentile_cont(0.5) WITHIN GROUP (ORDER BY e2e_
    || round(percentile_cont(0.95) WITHIN GROUP (ORDER BY e2e_ms)::numeric, 1) || ' / '
    || round(percentile_cont(0.99) WITHIN GROUP (ORDER BY e2e_ms)::numeric, 1) FROM scores"
 
-echo "== M5: replay the same rows again (must be duplicates, no new rows)"
+echo "== replay the same rows again (must be duplicates, no new rows)"
 out=$($DC --profile replay run --rm -T replayer 2>&1) || fail "replayer re-run: $out"
 [[ $out == *'"created": 0'* && $out == *'"duplicate": 1000'* ]] || fail "re-run summary: $(echo "$out" | tail -1)"
 sleep 5
