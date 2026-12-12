@@ -119,3 +119,20 @@ def test_reconcile_endpoint(model_dir, fake_conn_cls, monkeypatch):
     with TestClient(_app(model_dir, lambda url, **kw: fake_conn_cls())) as client:
         body = client.get("/reconcile").json()
         assert body["unscored"] == 0 and body["model_version"].startswith("fixture-model-")
+
+
+def test_scorer_factory_reads_role_and_group(monkeypatch, model_dir):
+    import consumer
+    import redis
+
+    import model as scorer_model
+
+    monkeypatch.setattr(redis.Redis, "from_url", staticmethod(lambda url, **kw: object()))
+    monkeypatch.setattr(consumer, "Upstream", lambda url, key: object())
+    for k, v in {"STREAM_REDIS_URL": "redis://x/0", "FEATURE_REDIS_URL": "redis://x/1", "EP_API_URL": "http://x/v1",
+                 "EP_API_KEY": "k", "CONSUMER_GROUP": "fraud-shadow", "ROLE": "challenger"}.items():
+        monkeypatch.setenv(k, v)
+    s = scorer_app.default_scorer_factory(scorer_model.load_model(model_dir), "postgresql://fake/tripwire")
+    assert s.group == "fraud-shadow" and s.role == "challenger"
+    monkeypatch.delenv("ROLE")
+    assert scorer_app.default_scorer_factory(scorer_model.load_model(model_dir), "postgresql://x").role == "champion"

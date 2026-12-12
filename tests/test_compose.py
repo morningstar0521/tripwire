@@ -92,6 +92,18 @@ def test_scorer_loop_is_on_in_compose():
 
 def test_scripts_rebuild_the_profiled_replayer():
     """`compose up --build` skips services behind an inactive profile, so `run` would reuse a stale replayer image."""
-    assert '$DC --profile replay build' in (ROOT / "scripts/smoke.sh").read_text()
+    assert '$DC --profile replay --profile shadow build' in (ROOT / "scripts/smoke.sh").read_text()
     assert '$DC --profile replay build' in (ROOT / "scripts/drift_demo.sh").read_text()
     assert "docker compose --profile replay run --build --rm replayer" in (ROOT / "Makefile").read_text()
+
+
+def test_shadow_scorer_is_a_profiled_challenger_on_its_own_group():
+    s = compose()["scorer-shadow"]
+    env = s["environment"]
+    assert s["profiles"] == ["shadow"]
+    assert s["build"] == compose()["scorer"]["build"]
+    assert env["CONSUMER_GROUP"] == "fraud-shadow" and env["ROLE"] == "challenger"
+    assert env["MODEL_DIR"] == "${TW_CHALLENGER_DIR:-/opt/tripwire/fixture-challenger}"
+    assert "ports" not in s  # internal only; the champion owns :8000
+    assert compose()["scorer"]["environment"]["CHALLENGER_MODEL_DIR"] == \
+        "${TW_CHALLENGER_DIR:-/opt/tripwire/fixture-challenger}"

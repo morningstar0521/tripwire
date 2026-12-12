@@ -53,6 +53,7 @@ def default_scorer_factory(info, database_url: str):
         stream_name=env.get("FANOUT_STREAM", "events:fanout"),
         group=env.get("CONSUMER_GROUP", "fraud"),
         consumer_name=socket.gethostname(),
+        role=env.get("ROLE", "champion"),
         max_attempts=int(env.get("MAX_ATTEMPTS", "5")),
         claim_idle_ms=int(env.get("CLAIM_IDLE_MS", "30000")),
         on_inserted=chaos_hook(env),

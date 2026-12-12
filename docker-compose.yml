@@ -83,6 +83,7 @@ services:
       SCORER_LOOP: '1'
       MAX_ATTEMPTS: '5'              # deliveries before score_failures + ACK
       CLAIM_IDLE_MS: ${CLAIM_IDLE_MS:-30000}   # pending this long -> XAUTOCLAIM retries it
+      CHALLENGER_MODEL_DIR: ${TW_CHALLENGER_DIR:-/opt/tripwire/fixture-challenger}   # for python -m monitoring.shadow
     volumes:
       - ./artifacts:/models:ro
     ports: ['8000:8000']
@@ -97,6 +98,36 @@ services:
       retries: 12
       start_period: 30s
     restart: unless-stopped
+
+  # Challenger: same image, own consumer group, role=challenger. Its decisions never feed the review queue.
+  scorer-shadow:
+    build: { context: ., dockerfile: scoring-service/Dockerfile }
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/tripwire
+      STREAM_REDIS_URL: redis://redis:6379/0
+      FEATURE_REDIS_URL: redis://redis:6379/1
+      FANOUT_STREAM: events:fanout
+      CONSUMER_GROUP: fraud-shadow
+      ROLE: challenger
+      EP_API_URL: http://ep-api:3000/v1
+      EP_API_KEY: ${EP_API_KEY:-change-me}
+      # Default: fixture challenger baked into the image. Real: TW_CHALLENGER_DIR=/models/<dir> in .env.
+      MODEL_DIR: ${TW_CHALLENGER_DIR:-/opt/tripwire/fixture-challenger}
+      SCORER_LOOP: '1'
+      MAX_ATTEMPTS: '5'
+      CLAIM_IDLE_MS: ${CLAIM_IDLE_MS:-30000}
+    volumes:
+      - ./artifacts:/models:ro
+    depends_on:
+      scorer: { condition: service_healthy }   # schema applied
+    healthcheck:
+      test: ['CMD', 'python', '-c', "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+    profiles: ['shadow']             # docker compose --profile shadow up -d
 
   replayer:
     build: { context: ., dockerfile: replayer/Dockerfile }   # imports tripwire_features/

@@ -18,7 +18,8 @@ COPY scoring-service/ scoring-service/
 ENV PYTHONPATH=/app:/app/scoring-service PYTHONUNBUFFERED=1
 
 # Fixture model from synthetic data only (not IEEE-CIS): a clean clone can start without artifacts/.
-RUN python -m training.fixture_model --out /opt/tripwire/fixture-model && rm -rf fixtures
+RUN python -m training.fixture_model --out /opt/tripwire/fixture-model \
+    && python -m training.fixture_model --out /opt/tripwire/fixture-challenger --drop-identity && rm -rf fixtures
 
 # Host files may be 0600 and COPY keeps the mode: make code + model readable for the non-root user.
 RUN chmod -R a+rX /app /opt/tripwire && useradd --system --uid 10001 tripwire

@@ -24,3 +24,12 @@ def test_build_fixture_model(tmp_path):
     # processed fixture data stays in a temp dir, never next to the model
     assert not list(out.rglob("*.parquet"))
     assert not (out / "lr.joblib").exists()
+
+
+def test_fixture_challenger_drops_identity_features(tmp_path, fixture_model_dir):
+    out = fixture_model.build(tmp_path / "fixture-challenger", drop_identity=True)
+    verify_manifest(out)
+    champ = json.loads((fixture_model_dir / "train_meta.json").read_text())["features"]
+    chal = json.loads((out / "train_meta.json").read_text())["features"]
+    assert set(chal) < set(champ)
+    assert not any(f.startswith("id_") or f in {"DeviceType", "DeviceInfo"} for f in chal)
