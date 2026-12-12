@@ -2,7 +2,8 @@ PY ?= python3
 COMP := ieee-fraud-detection
 RAW := data/raw
 
-.PHONY: data prep fixture prep-fixture train ablations calibrate evaluate package m2 seeds seed-report notebook-check test
+.PHONY: data prep fixture prep-fixture train ablations calibrate evaluate package m2 seeds seed-report notebook-check test \
+	fixture-model up down smoke
 
 ## Download the labelled IEEE-CIS train files with YOUR Kaggle credentials.
 ## Accept the competition rules on Kaggle first. Data is never committed.
@@ -63,3 +64,18 @@ prep-fixture: fixture
 
 test:
 	$(PY) -m pytest -q
+
+## Fixture model from synthetic data (the scorer image builds its own copy) -> artifacts/fixture-model
+fixture-model:
+	$(PY) -m training.fixture_model --out artifacts/fixture-model
+
+## Compose stack. Serves the fixture model unless .env sets TW_MODEL_DIR=/models/champion
+up:
+	docker compose up -d --build
+
+down:
+	docker compose down
+
+## M4: clean build, every service healthy/running, checks, then down -v (needs Docker)
+smoke:
+	scripts/smoke.sh
