@@ -80,3 +80,9 @@ def test_parity_scorer_lags(processed_fixture_dir):
         _write(r, rec)
     for rec in records:
         _assert_same(online.online_features(r, {k: rec[k] for k in RAW}), rec)
+
+
+def test_decode_only_requested_columns_ignores_unknown_text():
+    raw = {"TransactionAmt": "12.5", "id_12": "NotFound", "card1": "1000.0"}
+    assert online.decode_row(raw, text_columns=set(), columns={"TransactionAmt", "card1"}) == {
+        "TransactionAmt": 12.5, "card1": 1000.0}

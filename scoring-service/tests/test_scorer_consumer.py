@@ -186,3 +186,18 @@ def test_same_event_two_model_versions_gives_two_rows(env):
     challenger.run_once(block_ms=10)  # nothing new: still two rows
     assert set(store.scores) == {(event_id, s.info.model_version), (event_id, "challenger-000000000000")}
     assert store.scores[(event_id, "challenger-000000000000")]["role"] == "challenger"
+
+
+def test_challenger_without_identity_scores_rows_that_have_identity_text(fixture_challenger_dir):
+    """Regression: the no-identity challenger must ignore text columns it does not use (id_12 = 'NotFound')."""
+    r = fakeredis.FakeRedis(decode_responses=True)
+    up, store = FakeUpstream(), MemStore()
+    s = consumer.Scorer(scorer_model.load_model(fixture_challenger_dir), stream=r, features=r, upstream=up,
+                        store=store, stream_name=STREAM, group="fraud-shadow", consumer_name="c", role="challenger",
+                        claim_idle_ms=0, now_ms=lambda: 2_000.0)
+    s.ensure_group()
+    event_id = publish(r, up, 41)
+    r.hset(online.TXN_KEY.format(41), mapping={"id_12": "NotFound", "DeviceInfo": "SM-G900"})
+    s.run_once(block_ms=10)
+    assert (event_id, s.info.model_version) in store.scores
+    assert r.xpending(STREAM, "fraud-shadow")["pending"] == 0

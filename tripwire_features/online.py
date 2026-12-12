@@ -28,6 +28,8 @@ UID_KEY = "tw:uid:{}"
 POSTED_KEY = "tw:posted:{}"
 SCENARIO_KEY = "tw:replay:scenario"  # natural, or an injected shift: carried into drift reports
 MAX_WINDOW = max(WINDOWS.values())
+# raw columns the online path itself needs (uid + velocity), whatever the model uses
+RAW_INPUTS = frozenset({"TransactionID", "TransactionDT", "TransactionAmt", "card1", "addr1", "D1"})
 
 
 def _is_missing(v) -> bool:
@@ -44,11 +46,15 @@ def encode_row(row: Mapping) -> dict[str, str]:
     return out
 
 
-def decode_row(raw: Mapping, text_columns) -> dict:
-    """Redis hash -> row. Text columns stay str, everything else is float. Absent field = missing."""
+def decode_row(raw: Mapping, text_columns, columns=None) -> dict:
+    """Redis hash -> row. Text columns stay str, everything else is float. Absent field = missing.
+    columns: decode only these (the model's raw features + RAW_INPUTS). The hash holds every raw column,
+    and a model that does not use a text column (e.g. no identity features) cannot know it is text."""
     out = {}
     for col, v in raw.items():
         col = col.decode() if isinstance(col, bytes) else col
+        if columns is not None and col not in columns:
+            continue
         v = v.decode() if isinstance(v, bytes) else v
         out[col] = v if col in text_columns else float(v)
     return out

@@ -22,6 +22,16 @@ def fixture_model_dir(tmp_path_factory):
     return out
 
 
+@pytest.fixture(scope="session")
+def fixture_challenger_dir(tmp_path_factory):
+    """Fixture challenger: same synthetic data, identity features dropped (another model_version)."""
+    from training import fixture_model
+
+    out = tmp_path_factory.mktemp("models") / "fixture-challenger"
+    fixture_model.build(out, drop_identity=True)
+    return out
+
+
 class _FakeCursor:
     def __init__(self, rows):
         self.rows = rows

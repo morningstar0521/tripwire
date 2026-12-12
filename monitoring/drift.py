@@ -61,6 +61,7 @@ def run_drift(model_dir, store, features_redis, *, window: int = 5000, min_event
 
     rows = store.recent_scores(mv, role, window)
     text = set(meta["categories"])
+    columns = set(monitored) | online.RAW_INPUTS
     values = {f: [] for f in monitored}
     scores, missing = [], 0
     for txn_id, score in rows:
@@ -68,7 +69,7 @@ def run_drift(model_dir, store, features_redis, *, window: int = 5000, min_event
         if not raw:
             missing += 1
             continue
-        feats = online.online_features(features_redis, online.decode_row(raw, text))
+        feats = online.online_features(features_redis, online.decode_row(raw, text, columns))
         scores.append(score)
         for f in monitored:
             values[f].append(feats.get(f, math.nan))

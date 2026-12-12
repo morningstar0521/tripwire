@@ -89,6 +89,7 @@ class Scorer:
         self.max_attempts, self.claim_idle_ms, self.now_ms = max_attempts, claim_idle_ms, now_ms
         self.on_inserted = on_inserted  # called after INSERT, before XACK (chaos testing)
         self.text_columns = set(info.meta["categories"])
+        self.columns = set(info.meta["features"]) | online.RAW_INPUTS  # decode only what this model uses
         self.processed = 0
 
     def ensure_group(self) -> None:
@@ -147,7 +148,7 @@ class Scorer:
         raw = self.features.hgetall(online.TXN_KEY.format(txn_id))
         if not raw:
             raise LookupError(f"no features for TransactionID {txn_id}")
-        row = online.online_features(self.features, online.decode_row(raw, self.text_columns))
+        row = online.online_features(self.features, online.decode_row(raw, self.text_columns, self.columns))
         s = score(self.info, row)
         posted = self.features.get(online.POSTED_KEY.format(txn_id))
         self.store.insert_score({
