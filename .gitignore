@@ -20,3 +20,6 @@ DASHBOARD_SPEC.md
 DRIFT_SHADOW_RETRAIN.md
 event-processor/
 evidence/
+
+# local run logs
+*.log

@@ -37,7 +37,7 @@ jobs:
           pip install -r /tmp/requirements-ci.txt "${{ matrix.pandas }}" ruff
           python -c "import pandas; print('pandas', pandas.__version__)"
       - name: Lint
-        run: ruff check --select F,E9 --line-length 120 training tests tripwire_features fixtures scoring-service dashboard replayer conftest.py
+        run: ruff check --select F,E9 --line-length 120 training tests tripwire_features fixtures scoring-service dashboard replayer monitoring conftest.py
       - name: Tests (unit, contract, idempotency, model version, crash, feature parity)
         run: python -m pytest -q
 

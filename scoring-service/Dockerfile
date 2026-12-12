@@ -12,6 +12,7 @@ RUN pip install --no-cache-dir -r scoring-service/requirements.txt
 
 COPY tripwire_features/ tripwire_features/
 COPY training/ training/
+COPY monitoring/ monitoring/
 COPY fixtures/ fixtures/
 COPY scoring-service/ scoring-service/
 ENV PYTHONPATH=/app:/app/scoring-service PYTHONUNBUFFERED=1

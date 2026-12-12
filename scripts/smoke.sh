@@ -35,6 +35,7 @@ ready() {
 }
 
 echo "== build + up"
+$DC --profile replay build || fail "build"   # up --build skips the profiled replayer
 $DC up -d --build || fail "compose up"
 
 echo "== wait (max ${TIMEOUT}s)"
@@ -176,5 +177,13 @@ echo "== reconcile: every replayed transaction has a score"
 rec=$(curl -fsS localhost:8000/reconcile) || fail "/reconcile"
 echo "$rec"
 [[ $rec == *'"replayed":1000'* && $rec == *'"unscored":0'* ]] || fail "reconcile"
+
+echo "== drift job on the fixture replay (real Postgres writes; fixture numbers mean nothing)"
+out=$($DC exec -T -e DRIFT_MIN_EVENTS=500 -e DRIFT_WINDOW=1000 scorer python -m monitoring.drift 2>&1) || fail "drift job: $out"
+echo "$out" | head -3
+[[ $out == *'"scenario": "natural"'* && $out == *"DRIFT model=fixture-model-"* ]] || fail "drift output"
+n=$(q "SELECT count(*) FROM drift_reports")
+[ "$n" -ge 7 ] || fail "drift_reports rows: $n"
+echo "drift_reports rows: $n"
 
 echo "SMOKE OK"

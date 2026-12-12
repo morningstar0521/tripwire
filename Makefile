@@ -3,7 +3,7 @@ COMP := ieee-fraud-detection
 RAW := data/raw
 
 .PHONY: data prep fixture prep-fixture train ablations calibrate evaluate package m2 seeds seed-report notebook-check test \
-	fixture-model up down smoke replay
+	fixture-model up down smoke replay drift drift-demo
 
 ## Download the labelled IEEE-CIS train files with YOUR Kaggle credentials.
 ## Accept the competition rules on Kaggle first. Data is never committed.
@@ -76,9 +76,17 @@ up:
 down:
 	docker compose down
 
+## PSI drift of the last DRIFT_WINDOW scored events vs the train reference (writes drift_reports, decisions_log)
+drift:
+	docker compose exec -T scorer python -m monitoring.drift
+
+## Real data only (Mac): natural vs INJECTED drift on the first 5,000 test rows, champion model
+drift-demo:
+	scripts/drift_demo.sh
+
 ## Replay rows through the Event Processor (fixture by default; .env TW_DATA_DIR + REPLAY_WINDOW for real data)
 replay:
-	docker compose --profile replay run --rm replayer
+	docker compose --profile replay run --build --rm replayer
 
 ## Clean build, every service up, replay 1,000 fixture rows end to end, then down -v (needs Docker)
 smoke:

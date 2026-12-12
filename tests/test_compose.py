@@ -88,3 +88,10 @@ def test_replayer_defaults_to_fixture_data_and_writes_labels():
 
 def test_scorer_loop_is_on_in_compose():
     assert compose()["scorer"]["environment"]["SCORER_LOOP"] == "1"
+
+
+def test_scripts_rebuild_the_profiled_replayer():
+    """`compose up --build` skips services behind an inactive profile, so `run` would reuse a stale replayer image."""
+    assert '$DC --profile replay build' in (ROOT / "scripts/smoke.sh").read_text()
+    assert '$DC --profile replay build' in (ROOT / "scripts/drift_demo.sh").read_text()
+    assert "docker compose --profile replay run --build --rm replayer" in (ROOT / "Makefile").read_text()
