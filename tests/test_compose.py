@@ -36,7 +36,7 @@ def test_docker_build_context_excludes_data_and_artifacts():
 
 
 def test_dockerfiles_copy_only_named_source_dirs():
-    for dockerfile in ["scoring-service/Dockerfile", "dashboard/Dockerfile"]:
+    for dockerfile in ["scoring-service/Dockerfile", "dashboard/Dockerfile", "replayer/Dockerfile"]:
         copies = [ln.split()[1:-1] for ln in (ROOT / dockerfile).read_text().splitlines() if ln.startswith("COPY ")]
         sources = [src for srcs in copies for src in srcs]
         assert sources, dockerfile
@@ -69,9 +69,22 @@ def test_smoke_dumps_logs_when_compose_up_fails():
 def test_images_make_copied_files_readable_before_dropping_root():
     """Host files can be 0600 (they are on Shubh's Mac); COPY keeps that mode, so the
     non-root user could not read them (PermissionError on /app/training/dataset.py)."""
-    for dockerfile in ["scoring-service/Dockerfile", "dashboard/Dockerfile"]:
+    for dockerfile in ["scoring-service/Dockerfile", "dashboard/Dockerfile", "replayer/Dockerfile"]:
         lines = (ROOT / dockerfile).read_text().splitlines()
         user_at = next(i for i, ln in enumerate(lines) if ln.startswith("USER "))
         last_copy = max(i for i, ln in enumerate(lines) if ln.startswith("COPY "))
         chmod_at = [i for i, ln in enumerate(lines) if "chmod -R a+rX /app" in ln]
         assert chmod_at and last_copy < chmod_at[-1] < user_at, dockerfile
+
+
+def test_replayer_defaults_to_fixture_data_and_writes_labels():
+    rep = compose()["replayer"]
+    env = rep["environment"]
+    assert env["DATA_DIR"] == "${TW_DATA_DIR:-/opt/tripwire/fixture-data}"
+    assert env["DATABASE_URL"].endswith("/tripwire")
+    assert "./data:/data:ro" in rep["volumes"]
+    assert rep["depends_on"]["scorer"] == {"condition": "service_healthy"}
+
+
+def test_scorer_loop_is_on_in_compose():
+    assert compose()["scorer"]["environment"]["SCORER_LOOP"] == "1"

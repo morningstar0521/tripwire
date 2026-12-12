@@ -80,6 +80,9 @@ services:
       # Default: fixture model baked into the image (synthetic data), so a clean clone starts.
       # Real model: set TW_MODEL_DIR=/models/champion in .env after `make data prep m2`.
       MODEL_DIR: ${TW_MODEL_DIR:-/opt/tripwire/fixture-model}
+      SCORER_LOOP: '1'
+      MAX_ATTEMPTS: '5'              # deliveries before score_failures + ACK
+      CLAIM_IDLE_MS: '30000'         # pending this long -> XAUTOCLAIM retries it
     volumes:
       - ./artifacts:/models:ro
     ports: ['8000:8000']
@@ -96,19 +99,24 @@ services:
     restart: unless-stopped
 
   replayer:
-    build: { context: ., dockerfile: replayer/Dockerfile }   # will import tripwire_features/ (M5)
+    build: { context: ., dockerfile: replayer/Dockerfile }   # imports tripwire_features/
     environment:
       EP_API_URL: http://ep-api:3000/v1
       EP_API_KEY: ${EP_API_KEY:-change-me}
       FEATURE_REDIS_URL: redis://redis:6379/1
-      DATA_DIR: /data
-      REPLAY_RATE: '50'              # events per second
-      REPLAY_WINDOW: test            # train | val | cal | test | drift
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/tripwire   # labels
+      # Default: synthetic fixture windows baked into the image (clean clone works).
+      # Real data: TW_DATA_DIR=/data/processed and REPLAY_WINDOW=test in .env (after `make data prep`).
+      DATA_DIR: ${TW_DATA_DIR:-/opt/tripwire/fixture-data}
+      REPLAY_WINDOW: ${REPLAY_WINDOW:-all}   # train | val | cal | test | all
+      REPLAY_LIMIT: ${REPLAY_LIMIT:-1000}    # 0 = whole window
+      REPLAY_RATE: ${REPLAY_RATE:-50}        # events per second
+      LABEL_DELAY: ${LABEL_DELAY:-600}       # seconds until a label matures
     volumes:
       - ./data:/data:ro              # filled by `make data` (Kaggle CLI, your credentials)
     depends_on:
-      scorer: { condition: service_started }
-    profiles: ['replay']             # run explicitly: docker compose --profile replay up
+      scorer: { condition: service_healthy }   # scorer applies the schema (labels table)
+    profiles: ['replay']             # run explicitly: docker compose --profile replay run --rm replayer
 
   dashboard:
     build: ./dashboard

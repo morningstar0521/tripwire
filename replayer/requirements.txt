@@ -1,0 +1,7 @@
+# pandas/numpy pinned like the scorer, so float and string handling match training.
+pandas==3.1.2
+numpy==2.5.5
+pyarrow==26.0.1
+redis==8.1.0
+httpx==0.29.0
+psycopg[binary]==3.3.10
