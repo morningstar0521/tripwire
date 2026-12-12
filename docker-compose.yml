@@ -82,7 +82,7 @@ services:
       MODEL_DIR: ${TW_MODEL_DIR:-/opt/tripwire/fixture-model}
       SCORER_LOOP: '1'
       MAX_ATTEMPTS: '5'              # deliveries before score_failures + ACK
-      CLAIM_IDLE_MS: '30000'         # pending this long -> XAUTOCLAIM retries it
+      CLAIM_IDLE_MS: ${CLAIM_IDLE_MS:-30000}   # pending this long -> XAUTOCLAIM retries it
     volumes:
       - ./artifacts:/models:ro
     ports: ['8000:8000']
