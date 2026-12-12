@@ -64,3 +64,14 @@ def test_postgres_healthcheck_uses_tcp():
 def test_smoke_dumps_logs_when_compose_up_fails():
     smoke = (ROOT / "scripts/smoke.sh").read_text()
     assert '$DC up -d --build || fail' in smoke
+
+
+def test_images_make_copied_files_readable_before_dropping_root():
+    """Host files can be 0600 (they are on Shubh's Mac); COPY keeps that mode, so the
+    non-root user could not read them (PermissionError on /app/training/dataset.py)."""
+    for dockerfile in ["scoring-service/Dockerfile", "dashboard/Dockerfile"]:
+        lines = (ROOT / dockerfile).read_text().splitlines()
+        user_at = next(i for i, ln in enumerate(lines) if ln.startswith("USER "))
+        last_copy = max(i for i, ln in enumerate(lines) if ln.startswith("COPY "))
+        chmod_at = [i for i, ln in enumerate(lines) if "chmod -R a+rX /app" in ln]
+        assert chmod_at and last_copy < chmod_at[-1] < user_at, dockerfile

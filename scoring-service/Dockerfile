@@ -19,7 +19,8 @@ ENV PYTHONPATH=/app:/app/scoring-service PYTHONUNBUFFERED=1
 # Fixture model from synthetic data only (not IEEE-CIS): a clean clone can start without artifacts/.
 RUN python -m training.fixture_model --out /opt/tripwire/fixture-model && rm -rf fixtures
 
-RUN useradd --system --uid 10001 tripwire
+# Host files may be 0600 and COPY keeps the mode: make code + model readable for the non-root user.
+RUN chmod -R a+rX /app /opt/tripwire && useradd --system --uid 10001 tripwire
 USER tripwire
 EXPOSE 8000
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
