@@ -3,7 +3,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LONG_DASHES = ("—", "–")  # em dash, en dash: use "-" or ":" instead
+LONG_DASHES = (chr(0x2014), chr(0x2013))  # em dash, en dash (built from code points so this file passes too)
 
 
 def test_no_long_dashes_in_tracked_text_files():
