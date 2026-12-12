@@ -41,7 +41,7 @@ def connect_with_retry(connect, url: str, attempts: int, delay: float):
 def default_scorer_factory(info, database_url: str):
     import redis
 
-    from consumer import ScoreStore, Scorer, Upstream
+    from consumer import ScoreStore, Scorer, Upstream, chaos_hook
 
     env = os.environ
     return Scorer(
@@ -55,6 +55,7 @@ def default_scorer_factory(info, database_url: str):
         consumer_name=socket.gethostname(),
         max_attempts=int(env.get("MAX_ATTEMPTS", "5")),
         claim_idle_ms=int(env.get("CLAIM_IDLE_MS", "30000")),
+        on_inserted=chaos_hook(env),
     )
 
 
@@ -112,6 +113,16 @@ def create_app(model_dir: str | Path | None = None, database_url: str | None = N
         except Exception as exc:  # report, do not crash: compose marks the container unhealthy
             return JSONResponse(status_code=503, content={**body, "status": "error", "db": str(exc)})
         return {**body, "status": "ok", "db": "ok"}
+
+    @app.get("/reconcile")
+    def reconcile_view():
+        """Replayed transactions (labels) without a score for this model. Catches events that never
+        reached events:fanout (for example upstream's sweeper re-publishes to events:stream only).
+        In-flight events show up here for a few seconds."""
+        import reconcile
+
+        with connect(app.state.database_url, connect_timeout=3) as conn:
+            return reconcile.reconcile(conn, app.state.model.model_version)
 
     @app.get("/model_version")
     def model_version():

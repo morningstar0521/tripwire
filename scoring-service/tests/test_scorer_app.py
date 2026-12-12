@@ -110,3 +110,12 @@ def test_health_reports_scoring_loop(model_dir, fake_conn_cls):
         body = client.get("/health").json()
         assert body["loop"]["enabled"] is True and body["loop"]["alive"] is True
     assert fake.runs >= 1
+
+
+def test_reconcile_endpoint(model_dir, fake_conn_cls, monkeypatch):
+    import reconcile
+
+    monkeypatch.setattr(reconcile, "reconcile", lambda conn, mv: {"model_version": mv, "unscored": 0})
+    with TestClient(_app(model_dir, lambda url, **kw: fake_conn_cls())) as client:
+        body = client.get("/reconcile").json()
+        assert body["unscored"] == 0 and body["model_version"].startswith("fixture-model-")
