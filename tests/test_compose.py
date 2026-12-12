@@ -52,3 +52,15 @@ def test_scorer_image_pins_training_versions():
 def test_db_init_points_at_scorer_migrations():
     text = (ROOT / "db/init/00-create-tripwire-db.sql").read_text()
     assert "scoring-service/migrations" in text and "db/migrations" not in text
+
+
+def test_postgres_healthcheck_uses_tcp():
+    """The postgres image answers on its unix socket during first-start init, before TCP is up.
+    A socket-only pg_isready marks it healthy too early and the scorer's first connect fails."""
+    test = " ".join(compose()["postgres"]["healthcheck"]["test"])
+    assert "-h 127.0.0.1" in test
+
+
+def test_smoke_dumps_logs_when_compose_up_fails():
+    smoke = (ROOT / "scripts/smoke.sh").read_text()
+    assert '$DC up -d --build || fail' in smoke

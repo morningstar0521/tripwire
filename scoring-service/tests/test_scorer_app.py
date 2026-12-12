@@ -52,3 +52,34 @@ def test_health_is_503_when_db_is_down(model_dir, fake_conn_cls):
         r = client.get("/health")
         assert r.status_code == 503
         assert r.json()["status"] == "error" and "connection refused" in r.json()["db"]
+
+
+def test_startup_retries_transient_db_errors(model_dir, fake_conn_cls):
+    calls = {"n": 0}
+
+    def connect(url, **kw):
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            raise psycopg.OperationalError("the database system is starting up")
+        return fake_conn_cls()
+
+    app = scorer_app.create_app(model_dir=model_dir, database_url="postgresql://fake/tripwire", connect=connect,
+                                db_attempts=5, db_retry_delay=0)
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+    assert calls["n"] >= 3
+
+
+def test_startup_gives_up_after_db_attempts(model_dir):
+    calls = {"n": 0}
+
+    def connect(url, **kw):
+        calls["n"] += 1
+        raise psycopg.OperationalError("connection refused")
+
+    app = scorer_app.create_app(model_dir=model_dir, database_url="postgresql://fake/tripwire", connect=connect,
+                                db_attempts=3, db_retry_delay=0)
+    with pytest.raises(psycopg.OperationalError):
+        with TestClient(app):
+            pass
+    assert calls["n"] == 3

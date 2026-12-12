@@ -15,7 +15,7 @@ ONESHOT="ep-migrate"
 
 cleanup() { [ "${KEEP:-0}" = 1 ] || $DC down -v --remove-orphans >/dev/null 2>&1 || true; }
 trap cleanup EXIT
-fail() { echo "SMOKE FAIL: $*"; $DC ps -a || true; $DC logs --tail 30 || true; exit 1; }
+fail() { echo "SMOKE FAIL: $*"; $DC ps -a || true; $DC logs --no-color --tail 60 || true; exit 1; }
 
 state() {  # status|health|exit code|restarts
   local id; id=$($DC ps -aq "$1")
@@ -31,7 +31,7 @@ ready() {
 }
 
 echo "== build + up"
-$DC up -d --build
+$DC up -d --build || fail "compose up"
 
 echo "== wait (max ${TIMEOUT}s)"
 start=$SECONDS

@@ -8,7 +8,7 @@ LOCK_ID = 0x7472_6970  # "trip": serialises migrations if two scorers start toge
 
 
 def apply_migrations(conn, migrations_dir: Path = MIGRATIONS_DIR) -> list[str]:
-    conn.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_ID,))
+    conn.execute(f"SELECT pg_advisory_xact_lock({LOCK_ID})")  # literal: no int4/int8 parameter typing
     conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations ("
                  "version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())")
     done = {row[0] for row in conn.execute("SELECT version FROM schema_migrations").fetchall()}
