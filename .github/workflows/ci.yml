@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: tests (python ${{ matrix.python }}, ${{ matrix.pandas }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: "3.13"
+            pandas: "pandas>=3"         # str dtype for text columns
+          - python: "3.11"
+            pandas: "pandas>=2.2,<3"    # object dtype for text columns
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Install
+        run: |
+          grep -v -E '^(kaggle|six|jupyterlab)' requirements.txt > /tmp/requirements-ci.txt
+          pip install -r /tmp/requirements-ci.txt "${{ matrix.pandas }}" ruff
+          python -c "import pandas; print('pandas', pandas.__version__)"
+      - name: Lint
+        run: ruff check --select F,E9 --line-length 120 training tests tripwire_features fixtures scoring-service dashboard replayer conftest.py
+      - name: Tests (unit, contract, idempotency, model version, crash, feature parity)
+        run: python -m pytest -q
+
+  smoke:
+    name: compose smoke (pinned upstream image, synthetic fixture model)
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Smoke (build, start, crash + recovery, replay 1,000 rows, reconcile)
+        run: make smoke

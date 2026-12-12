@@ -1,5 +1,7 @@
 # Tripwire - Real-Time Fraud Risk Scoring on a Payment Event Pipeline
 
+[![CI](https://github.com/morningstar0521/tripwire/actions/workflows/ci.yml/badge.svg)](https://github.com/morningstar0521/tripwire/actions/workflows/ci.yml)
+
 Scores captured payments as they flow through
 [my Idempotent Event Processor](https://github.com/morningstar0521/Idempotent-Event-Processor),
 as an independent subscriber to its opt-in fan-out stream, and sends risky ones to a review queue.
@@ -20,11 +22,14 @@ as an independent subscriber to its opt-in fan-out stream, and sends risky ones 
   (Redis) features equal the offline ones within 1e-9 and online scores equal batch scores within 1e-12.
 - **Safe startup:** the scorer refuses to start if any model file fails its SHA-256 manifest or the
   training library versions differ from the serving image.
-- **End-to-end smoke test** (`make smoke`): replays 1,000 rows and checks 1,000 score rows, 1,000 upstream
-  ledger entries and 1,000 labels; a second replay is all duplicates and changes nothing.
+- **End-to-end smoke test** (`make smoke`): kills a scorer between INSERT and ACK and checks recovery gives
+  one row per event; replays 1,000 rows and checks 1,000 score rows, 1,000 upstream ledger entries and
+  1,000 labels; a second replay is all duplicates and changes nothing; every replayed transaction is scored.
 
-Planned: PSI drift monitoring, champion-challenger shadow scoring, a numeric retraining trigger,
-dashboard panels and CI.
+CI runs all tests on pandas 2 and 3, then the full Docker smoke test, on every push.
+
+Planned: PSI drift monitoring, champion-challenger shadow scoring, a numeric retraining trigger
+and dashboard panels.
 
 ## Offline results (test window = latest 7.5% by TransactionDT, 44,290 rows, fraud 3.91%)
 
