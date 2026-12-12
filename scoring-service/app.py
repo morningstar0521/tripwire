@@ -1,13 +1,17 @@
-"""Tripwire scorer (M4 skeleton): /health and /model_version. The scoring loop comes in M5.
+"""Tripwire scorer: /health, /model_version, and the scoring loop (consumer.Scorer) in a thread.
 
 Startup refuses to proceed (uvicorn exits) if the model fails its manifest or version
 checks, or if the schema cannot be applied. Postgres not
-being reachable yet is retried (db_attempts x db_retry_delay) before giving up. Env: MODEL_DIR, DATABASE_URL.
+being reachable yet is retried (db_attempts x db_retry_delay) before giving up.
+Loop env (SCORER_LOOP=1): STREAM_REDIS_URL, FEATURE_REDIS_URL, FANOUT_STREAM, CONSUMER_GROUP,
+EP_API_URL, EP_API_KEY, MAX_ATTEMPTS, CLAIM_IDLE_MS. Env: MODEL_DIR, DATABASE_URL.
 """
 from __future__ import annotations
 
 import logging
 import os
+import socket
+import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -34,8 +38,42 @@ def connect_with_retry(connect, url: str, attempts: int, delay: float):
             time.sleep(delay)
 
 
+def default_scorer_factory(info, database_url: str):
+    import redis
+
+    from consumer import ScoreStore, Scorer, Upstream
+
+    env = os.environ
+    return Scorer(
+        info,
+        stream=redis.Redis.from_url(env["STREAM_REDIS_URL"], decode_responses=True),
+        features=redis.Redis.from_url(env["FEATURE_REDIS_URL"], decode_responses=True),
+        upstream=Upstream(env["EP_API_URL"], env["EP_API_KEY"]),
+        store=ScoreStore(psycopg.connect, database_url),
+        stream_name=env.get("FANOUT_STREAM", "events:fanout"),
+        group=env.get("CONSUMER_GROUP", "fraud"),
+        consumer_name=socket.gethostname(),
+        max_attempts=int(env.get("MAX_ATTEMPTS", "5")),
+        claim_idle_ms=int(env.get("CLAIM_IDLE_MS", "30000")),
+    )
+
+
+def run_loop(scorer, stop: threading.Event) -> None:
+    ready = False
+    while not stop.is_set():
+        try:
+            if not ready:
+                scorer.ensure_group()
+                ready = True
+            scorer.run_once(block_ms=1000)
+        except Exception:  # keep the loop alive; the message stays pending and is retried
+            log.exception("scoring loop error")
+            stop.wait(1.0)
+
+
 def create_app(model_dir: str | Path | None = None, database_url: str | None = None,
-               connect=psycopg.connect, db_attempts: int = 30, db_retry_delay: float = 2.0) -> FastAPI:
+               connect=psycopg.connect, db_attempts: int = 30, db_retry_delay: float = 2.0,
+               start_loop: bool | None = None, scorer_factory=default_scorer_factory) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         info = load_model(Path(model_dir or os.environ["MODEL_DIR"]))  # model first: no DB needed to reject it
@@ -44,14 +82,30 @@ def create_app(model_dir: str | Path | None = None, database_url: str | None = N
             applied = apply_migrations(conn)
         log.warning("model %s loaded; migrations applied: %s", info.model_version, applied or "none")
         app.state.model, app.state.database_url = info, url
+        enabled = start_loop if start_loop is not None else os.environ.get("SCORER_LOOP", "0") == "1"
+        app.state.loop_enabled, app.state.loop_thread, app.state.scorer = enabled, None, None
+        stop = threading.Event()
+        if enabled:
+            app.state.scorer = scorer_factory(info, url)
+            app.state.loop_thread = threading.Thread(target=run_loop, args=(app.state.scorer, stop), daemon=True,
+                                                     name="scoring-loop")
+            app.state.loop_thread.start()
         yield
+        stop.set()
+        if app.state.loop_thread is not None:
+            app.state.loop_thread.join(timeout=5)
 
     app = FastAPI(title="tripwire-scorer", lifespan=lifespan)
 
     @app.get("/health")
     def health():
         info = app.state.model
-        body = {"model_version": info.model_version, "manifest": "verified"}
+        thread = app.state.loop_thread
+        loop = {"enabled": app.state.loop_enabled, "alive": bool(thread and thread.is_alive()),
+                "processed": getattr(app.state.scorer, "processed", 0)}
+        body = {"model_version": info.model_version, "manifest": "verified", "loop": loop}
+        if loop["enabled"] and not loop["alive"]:
+            return JSONResponse(status_code=503, content={**body, "status": "error", "db": "not checked"})
         try:
             with connect(app.state.database_url, connect_timeout=3) as conn:
                 conn.execute("SELECT 1")

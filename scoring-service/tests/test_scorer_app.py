@@ -83,3 +83,30 @@ def test_startup_gives_up_after_db_attempts(model_dir):
         with TestClient(app):
             pass
     assert calls["n"] == 3
+
+
+def test_health_reports_scoring_loop(model_dir, fake_conn_cls):
+    import threading
+
+    class FakeLoopScorer:
+        def __init__(self):
+            self.runs = 0
+            self.ran = threading.Event()
+
+        def ensure_group(self):
+            pass
+
+        def run_once(self, block_ms=1000):
+            self.runs += 1
+            self.ran.set()
+            return 0
+
+    fake = FakeLoopScorer()
+    app = scorer_app.create_app(model_dir=model_dir, database_url="postgresql://fake/tripwire",
+                                connect=lambda url, **kw: fake_conn_cls(), start_loop=True,
+                                scorer_factory=lambda info, url: fake)
+    with TestClient(app) as client:
+        assert fake.ran.wait(5)
+        body = client.get("/health").json()
+        assert body["loop"]["enabled"] is True and body["loop"]["alive"] is True
+    assert fake.runs >= 1
