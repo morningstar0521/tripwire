@@ -1,4 +1,6 @@
 """Replayer: data selection, payload contract, write order, labels, idempotent re-runs."""
+import json
+
 import fakeredis
 import pandas as pd
 import pytest
@@ -68,3 +70,26 @@ def test_replay_writes_features_history_events_labels(processed_fixture_dir):
 
     again = replay.replay(rows, history, **kw)
     assert again["created"] == 0 and again["duplicate"] == 50
+
+
+def test_natural_replay_records_scenario(processed_fixture_dir):
+    rows, history = replay.load_rows(processed_fixture_dir, "all", limit=5)
+    r = fakeredis.FakeRedis(decode_responses=True)
+    replay.replay(rows, history, redis_client=r, api=FakeApi(r), labels=FakeLabels(), rate=0, label_delay=0)
+    assert json.loads(r.get(online.SCENARIO_KEY)) == {"scenario": "natural", "window": None, "rows": 5}
+
+
+def test_injected_amount_shift_is_applied_everywhere_and_labelled(processed_fixture_dir):
+    rows, history = replay.load_rows(processed_fixture_dir, "all", limit=5)
+    r = fakeredis.FakeRedis(decode_responses=True)
+    api = FakeApi(r)
+    replay.replay(rows, history, redis_client=r, api=api, labels=FakeLabels(), rate=0, label_delay=0,
+                  inject_amount_factor=1.2, window="all")
+    rec = rows.to_dict("records")[0]
+    txn, amt = int(rec["TransactionID"]), rec["TransactionAmt"] * 1.2
+    assert float(r.hget(online.TXN_KEY.format(txn), "TransactionAmt")) == amt
+    assert api.calls[0][1]["payload"]["amount_minor"] == int(round(amt * 100))
+    members = [m for key in r.scan_iter("tw:uid:*") for m in r.zrange(key, 0, -1)]
+    assert online.history_member(txn, amt) in members or rec["uid"] is None or pd.isna(rec["uid"])
+    assert json.loads(r.get(online.SCENARIO_KEY)) == {
+        "scenario": "injected", "shift": "TransactionAmt x1.2", "window": "all", "rows": 5}

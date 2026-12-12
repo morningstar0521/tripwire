@@ -10,7 +10,9 @@ online velocity equals the offline features. This is a synthetic replay of histo
 data: no real users, no real INR (amounts are IEEE-CIS values relabelled).
 
 Env: DATA_DIR, REPLAY_WINDOW (train|val|cal|test|all), REPLAY_LIMIT (0 = all), REPLAY_RATE
-(events/s, 0 = unthrottled), LABEL_DELAY (s), EP_API_URL, EP_API_KEY, FEATURE_REDIS_URL, DATABASE_URL.
+(events/s, 0 = unthrottled), LABEL_DELAY (s), EP_API_URL, EP_API_KEY, FEATURE_REDIS_URL, DATABASE_URL,
+INJECT_AMOUNT_FACTOR (optional): multiply every replayed amount (feature store, history, upstream payload).
+This is an INJECTED drift scenario; it is recorded in tw:replay:scenario and every drift report says so.
 """
 from __future__ import annotations
 
@@ -116,15 +118,27 @@ def backfill_history(r, history: pd.DataFrame, chunk: int = 5000) -> int:
     return n
 
 
+def scenario(window, rows: int, inject_amount_factor: float | None) -> dict:
+    if inject_amount_factor is None:
+        return {"scenario": "natural", "window": window, "rows": rows}
+    return {"scenario": "injected", "shift": f"TransactionAmt x{inject_amount_factor:g}", "window": window, "rows": rows}
+
+
 def replay(rows: pd.DataFrame, history: pd.DataFrame, *, redis_client, api, labels, rate: float,
            label_delay: float, now_ms=lambda: time.time() * 1000.0, sleep=time.sleep,
-           clock=time.monotonic) -> dict:
-    summary = {"rows": 0, "history_written": backfill_history(redis_client, history), "created": 0, "duplicate": 0}
+           clock=time.monotonic, inject_amount_factor: float | None = None, window: str | None = None) -> dict:
+    """History is never shifted: an injected shift starts with the first replayed row."""
+    label = scenario(window, len(rows), inject_amount_factor)
+    redis_client.set(online.SCENARIO_KEY, json.dumps(label))
+    summary = {"rows": 0, "history_written": backfill_history(redis_client, history), "created": 0, "duplicate": 0,
+               "scenario": label["scenario"]}
     raw_cols = [c for c in rows.columns if c not in NOT_RAW]
     interval = 1.0 / rate if rate > 0 else 0.0
     next_at = clock()
     for rec in rows.to_dict("records"):
         txn_id = int(rec["TransactionID"])
+        if inject_amount_factor is not None:
+            rec["TransactionAmt"] = rec["TransactionAmt"] * inject_amount_factor
         body = payload(rec)
         uid = uid_for_row(rec["card1"], rec["addr1"], rec["D1"], rec["TransactionDT"])
         pipe = redis_client.pipeline(transaction=True)
@@ -161,6 +175,8 @@ def main() -> None:
         labels=LabelStore(psycopg.connect, env["DATABASE_URL"]),
         rate=float(env.get("REPLAY_RATE", "50")),
         label_delay=float(env.get("LABEL_DELAY", "600")),
+        inject_amount_factor=float(env["INJECT_AMOUNT_FACTOR"]) if env.get("INJECT_AMOUNT_FACTOR") else None,
+        window=window,
     )
     print("REPLAY SUMMARY " + json.dumps({"window": window, **summary}), flush=True)
 

@@ -112,6 +112,7 @@ services:
       REPLAY_LIMIT: ${REPLAY_LIMIT:-1000}    # 0 = whole window
       REPLAY_RATE: ${REPLAY_RATE:-50}        # events per second
       LABEL_DELAY: ${LABEL_DELAY:-600}       # seconds until a label matures
+      INJECT_AMOUNT_FACTOR: ${INJECT_AMOUNT_FACTOR:-}   # empty = natural; e.g. 1.2 = INJECTED drift scenario
     volumes:
       - ./data:/data:ro              # filled by `make data` (Kaggle CLI, your credentials)
     depends_on:

@@ -4,6 +4,7 @@ Keys
   tw:txn:{TransactionID}    hash of raw IEEE-CIS columns (no label, no derived features)
   tw:uid:{uid}              zset: member "{TransactionID}:{amount!r}", score TransactionDT
   tw:posted:{TransactionID} replayer POST time in ms (for e2e latency)
+  tw:replay:scenario        last replay: natural or injected (label for drift reports)
 
 The replayer writes the hash and the history entry BEFORE posting the event, so when
 the scorer sees event t, every earlier event of that uid is already in the zset. The
@@ -25,6 +26,7 @@ from tripwire_features.velocity import VELOCITY_COLUMNS, WINDOWS, window_stats
 TXN_KEY = "tw:txn:{}"
 UID_KEY = "tw:uid:{}"
 POSTED_KEY = "tw:posted:{}"
+SCENARIO_KEY = "tw:replay:scenario"  # natural, or an injected shift: carried into drift reports
 MAX_WINDOW = max(WINDOWS.values())
 
 
