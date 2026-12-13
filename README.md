@@ -19,6 +19,7 @@ questions a production ML system has to answer, with measured evidence for each:
 | Do training and serving compute the same features? | One shared feature package + parity tests | online == offline within 1e-9 (features) and 1e-12 (scores) |
 | What happens under duplicates and crashes? | `UNIQUE (event_id, model_version)` + `ON CONFLICT DO NOTHING` before `XACK`, `XAUTOCLAIM` retries | scorer killed between INSERT and ACK -> still exactly one row |
 | How do we know when the model goes stale? | PSI drift on 16 features + recall on matured labels | rules fire and are logged with their inputs |
+| Can it keep up with a live stream? | Each stream batch scored in one model call; write-then-ACK per event | end to end **155 ms p95** at 50 events/s with the real model |
 | When is a new model allowed to replace the old one? | Shadow scoring + a promotion test fixed in advance | one challenger rejected, one promoted, both on 5,000+ replayed events |
 
 > **Honest scope:** synthetic replay of IEEE-CIS historical transactions (Kaggle). No real users, not in production.
@@ -113,19 +114,23 @@ shift instead of claiming drift that is not there. The recall drop is partly bui
 drove early stopping; the test window has more fraud). Details and caveats:
 [`reports/monitoring.md`](reports/monitoring.md), [`reports/retrain.md`](reports/retrain.md).
 
-### Latency (Apple M1 Pro, Docker Desktop, champion model)
+### Latency (Apple M1 Pro, Docker Desktop, champion model, steady 50 events/s)
 
 | | p50 | p95 | p99 |
 |---|---|---|---|
-| Inference (features built -> calibrated score) | 20.9 ms | 24.5 ms | 29.6 ms |
-| End to end with the small fixture model, 100 events/s | 98 ms | 112 ms | 115 ms |
+| End to end (replayer POST -> score row, through the Event Processor) | **117 ms** | **155 ms** | **213 ms** |
+| Model inference per event (amortized over each stream batch) | 6.4 ms | 24.7 ms | 30.6 ms |
 
-The pipeline adds about 0.1 s end to end. With the 4,117-tree champion scored one event at a time, the scorer
-does **not** sustain 50 events/s yet: the queue grows and end-to-end time climbs into seconds (measured in
-[`reports/monitoring.md`](reports/monitoring.md)). Scoring each stream batch in one model call is the next step.
+The scorer reads up to 100 events per stream read and scores them in one model call, then writes and ACKs
+each event. Scoring one event at a time, the same run reached 13.3 s p95 end to end because the 4,117-tree model
+(~21 ms per call) could not keep up and the queue grew. With batching, batches grow when events back up, so the
+per-event cost falls as load rises. Maximum sustainable throughput has not been measured yet. Details:
+[`reports/monitoring.md`](reports/monitoring.md).
 
 ## Engineering highlights
 
+- **Batch inference without losing per-event guarantees:** one model call per stream batch, but every event is
+  still written then ACKed on its own, and one bad event only holds back itself.
 - **Exactly one score per event and model version** on an at-least-once stream: dedup key in Postgres, write before
   ACK, `XAUTOCLAIM` for messages whose consumer died, `score_failures` after N attempts (no silent drops), and a
   `/reconcile` check that every replayed transaction got a score.

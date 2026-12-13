@@ -57,17 +57,22 @@ a higher fraud rate (3.91% vs 3.43%). Part of the drop is expected without any d
 ## 4. Latency
 
 `make latency`, 13 Dec. Champion only, 3,000 test-window rows replayed at a steady 50 events/s.
-`inference_ms` = features built -> calibrated score. `e2e_ms` = replayer POST -> row in `scores` (includes the
-Event Processor, relay poll, API lookup and any queueing).
+`e2e_ms` = replayer POST -> row in `scores` (includes the Event Processor, relay poll, API lookup and any
+queueing). `inference_ms` = features built -> calibrated score; with batch scoring it is the batch's model time
+divided by the batch size.
 
-| LightGBM threads | inference_ms p50 / p95 / p99 | e2e_ms p50 / p95 / p99 |
-|---|---|---|
-| default (all cores) | 20.9 / 24.5 / 29.6 | 7,663 / 13,274 / 13,825 |
-| 1 | 23.5 / 30.0 / 49.8 | 13,640 / 24,951 / 25,803 |
+| Scorer | LightGBM threads | inference_ms p50 / p95 / p99 | e2e_ms p50 / p95 / p99 |
+|---|---|---|---|
+| One event per model call | default (all cores) | 20.9 / 24.5 / 29.6 | 7,663 / 13,274 / 13,825 |
+| One event per model call | 1 | 23.5 / 30.0 / 49.8 | 13,640 / 24,951 / 25,803 |
+| **One model call per stream batch** (up to 100) | default | 6.4 / 24.7 / 30.6 | **117 / 155 / 213** |
+| One model call per stream batch | 1 | 8.1 / 30.8 / 39.0 | 130 / 178 / 281 |
 
-- The scorer does **not** keep up with 50 events/s with this model: it scores one event at a time and the
-  4,117-tree LightGBM costs ~21 ms per row, so the queue grows and end-to-end time climbs into seconds.
-- The pipeline itself is not the bottleneck: with the small synthetic fixture model the same stack runs at
-  ~0.1 s end to end (p50 97.7 ms, p95 112.3 ms at 100 events/s, `make smoke`, 12 Dec).
-- Single-thread prediction is slower here, so the default stays.
-- Next step: score each XREADGROUP batch (up to 100 events) in one model call.
+- One event at a time, the 4,117-tree model (~21 ms per call) could not keep up with 50 events/s: the queue grew
+  and end-to-end time climbed into seconds.
+- With batch scoring the queue stays stable. At 50 events/s batches are often small, so p95 per-event inference is
+  close to a single call; when events back up, batches grow and the per-event cost falls.
+- Single-thread prediction is slower in both modes, so the default stays.
+- With the small synthetic fixture model the same stack runs at p50 84 ms / p95 124 ms end to end at 100 events/s
+  (`make smoke`, 13 Dec), which is roughly the pipeline's own overhead.
+- Not measured yet: the maximum sustainable throughput.
