@@ -50,3 +50,16 @@ def test_single_thread_predict_gives_identical_scores(model_dir, processed_fixtu
     for rec in df.to_dict("records")[:50]:
         a, b = scoring.score(default, rec), scoring.score(single, rec)
         assert (a.score_raw, a.score_cal, a.decision) == (b.score_raw, b.score_cal, b.decision)
+
+
+def test_batch_scoring_equals_one_at_a_time(model_dir, processed_fixture_dir):
+    info = scorer_model.load_model(model_dir)
+    rows = pd.read_parquet(processed_fixture_dir / "test.parquet").to_dict("records")[:60]
+    batch = scoring.score_batch(info, rows)
+    assert len(batch) == len(rows)
+    for row, b in zip(rows, batch):
+        s = scoring.score(info, row)
+        assert abs(b.score_raw - s.score_raw) <= 1e-12 and abs(b.score_cal - s.score_cal) <= 1e-12
+        assert b.decision == s.decision and b.inference_ms > 0
+    assert len({b.inference_ms for b in batch}) == 1  # amortized: batch time / batch size
+    assert scoring.score_batch(info, []) == []

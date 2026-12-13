@@ -25,6 +25,25 @@ def model_input(info, row: dict) -> pd.DataFrame:
     return frame_from_meta(frame, info.meta)
 
 
+def score_batch(info, rows: list[dict]) -> list[Score]:
+    """One model call for many events. inference_ms is amortized: batch time / batch size.
+    Scores equal score() row by row (test_batch_scoring_equals_one_at_a_time)."""
+    if not rows:
+        return []
+    features = info.meta["features"]
+    t0 = time.perf_counter()
+    frame = frame_from_meta(pd.DataFrame([{c: r.get(c, np.nan) for c in features} for r in rows], columns=features),
+                            info.meta)
+    kwargs = {"num_threads": info.predict_threads} if getattr(info, "predict_threads", None) else {}
+    raw = np.asarray(info.booster.predict(frame, **kwargs), dtype=float)
+    cal = np.asarray(info.calibrator.predict(raw), dtype=float)
+    ms = (time.perf_counter() - t0) * 1000.0 / len(rows)
+    thr = info.threshold
+    review = flag_for_review(cal, np.array([r["TransactionAmt"] for r in rows], dtype=float), thr["C_fn"],
+                             thr["C_review"])
+    return [Score(float(a), float(b), "review" if c else "clear", ms) for a, b, c in zip(raw, cal, review)]
+
+
 def score(info, row: dict) -> Score:
     """inference_ms: features already built -> calibrated score (model input, LightGBM, calibrator)."""
     t0 = time.perf_counter()

@@ -20,6 +20,9 @@ class MemStore:
     def exists(self, event_id, model_version):
         return (event_id, model_version) in self.scores
 
+    def existing(self, event_ids, model_version):
+        return {e for e in event_ids if (e, model_version) in self.scores}
+
     def insert_score(self, s):
         self.scores.setdefault((s["event_id"], s["model_version"]), s)
 
@@ -201,3 +204,32 @@ def test_challenger_without_identity_scores_rows_that_have_identity_text(fixture
     s.run_once(block_ms=10)
     assert (event_id, s.info.model_version) in store.scores
     assert r.xpending(STREAM, "fraud-shadow")["pending"] == 0
+
+
+def test_batch_is_scored_with_one_model_call(env, monkeypatch):
+    s, r, up, store = env
+    calls = []
+    real_predict = s.info.booster.predict
+    monkeypatch.setattr(s.info.booster, "predict", lambda X, **kw: calls.append(len(X)) or real_predict(X, **kw))
+    ids = [publish(r, up, t) for t in range(51, 56)]
+    r.xadd(STREAM, {"event_id": ids[0], "type": "payment.captured"})  # duplicate fan-out message in the same batch
+    publish(r, up, 57, etype="payout.requested")
+    s.run_once(block_ms=10)
+    assert calls == [5]  # one call, five unique payment events
+    assert {k[0] for k in store.scores} == set(ids) and pending(r) == 0
+
+
+def test_one_bad_event_does_not_block_the_batch(env):
+    s, r, up, store = env
+    good = [publish(r, up, t) for t in (61, 62, 63)]
+    bad = publish(r, up, 64, with_features=False)
+    s.run_once(block_ms=10)
+    assert {k[0] for k in store.scores} == set(good) and bad not in {k[0] for k in store.scores}
+    assert pending(r) == 1
+
+
+def test_already_scored_events_are_skipped_in_one_query(fake_conn_cls):
+    conn = fake_conn_cls()
+    store = consumer.ScoreStore(lambda url, **kw: conn, "postgresql://fake/tripwire")
+    store.existing(["e1", "e2"], "m")
+    assert "event_id = ANY(%s)" in conn.sql()[0] and conn.calls[0][1] == ("m", ["e1", "e2"])

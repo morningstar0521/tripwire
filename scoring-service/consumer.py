@@ -1,10 +1,11 @@
 """Scoring loop on events:fanout (group "fraud"). At-least-once in, exactly one scores row out.
 
-Per message: skip non-payment types -> skip if (event_id, model_version) already scored ->
-GET /v1/events/{id} -> TransactionID -> features from Redis db 1 -> score ->
-INSERT ... ON CONFLICT DO NOTHING -> XACK. Any error leaves the message pending; XAUTOCLAIM
-retries it after claim_idle_ms. After max_attempts deliveries it goes to score_failures and
-is ACKed (no silent drop).
+Per batch (up to 100 new + 100 reclaimed messages): ACK non-payment types -> skip events already scored for
+this model version (one query) -> per event: GET /v1/events/{id} -> TransactionID -> features from Redis db 1
+-> ONE model call for all prepared events -> per event: INSERT ... ON CONFLICT DO NOTHING, then XACK.
+Write always comes before ACK. An error affects only its own event: the message stays pending, XAUTOCLAIM
+retries it after claim_idle_ms, and after max_attempts deliveries it goes to score_failures and is ACKed
+(no silent drop). Duplicate fan-out messages for one event in the same batch are scored once, ACKed together.
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ import httpx
 import psycopg
 import redis
 
-from scoring import score
+from scoring import score_batch
 from tripwire_features import online
 
 log = logging.getLogger("tripwire.consumer")
@@ -48,9 +49,10 @@ class ScoreStore:
             self._conn = None
             raise
 
-    def exists(self, event_id, model_version) -> bool:
-        return self._execute("SELECT 1 FROM scores WHERE event_id = %s AND model_version = %s",
-                             (event_id, model_version)).fetchone() is not None
+    def existing(self, event_ids: list, model_version) -> set:
+        return {str(r[0]) for r in self._execute(
+            "SELECT event_id FROM scores WHERE model_version = %s AND event_id = ANY(%s)",
+            (model_version, list(event_ids))).fetchall()}
 
     def insert_score(self, s: dict) -> None:
         self._execute(
@@ -105,42 +107,34 @@ class Scorer:
         new = self.stream.xreadgroup(self.group, self.consumer_name, {self.stream_name: ">"}, count=100,
                                      block=block_ms) or []
         messages = [m for m in claimed if m and m[1]] + [m for _, ms in new for m in ms]
-        for msg_id, fields in messages:
-            self.handle(msg_id, fields)
+        if messages:
+            self.handle_batch(messages)
         return len(messages)
 
     def _deliveries(self, msg_id) -> int:
         p = self.stream.xpending_range(self.stream_name, self.group, min=msg_id, max=msg_id, count=1)
         return int(p[0]["times_delivered"]) if p else 1
 
-    def handle(self, msg_id, fields) -> None:
-        event_id = fields.get("event_id")
-        if not event_id:
-            log.error("message %s has no event_id; ACK and drop: %s", msg_id, fields)
-            self.stream.xack(self.stream_name, self.group, msg_id)
+    def _ack(self, msg_ids) -> None:
+        self.stream.xack(self.stream_name, self.group, *msg_ids)
+        self.processed += len(msg_ids)
+
+    def _failed(self, event_id, msg_ids, exc) -> None:
+        """Leave pending for a retry; after max_attempts deliveries record it and ACK (no silent drop)."""
+        attempts = self._deliveries(msg_ids[0])
+        error = f"{type(exc).__name__}: {exc}"
+        if attempts < self.max_attempts:
+            log.warning("event %s attempt %d/%d failed: %s", event_id, attempts, self.max_attempts, error)
             return
         try:
-            outcome = self.process(event_id, fields.get("type"))
-        except Exception as exc:
-            attempts = self._deliveries(msg_id)
-            error = f"{type(exc).__name__}: {exc}"
-            if attempts < self.max_attempts:
-                log.warning("event %s attempt %d/%d failed: %s", event_id, attempts, self.max_attempts, error)
-                return
-            self.store.record_failure(event_id, attempts, error)  # if this fails, the message stays pending
-            log.error("event %s gave up after %d attempts: %s", event_id, attempts, error)
-        else:
-            if outcome == "scored" and self.on_inserted is not None:
-                self.on_inserted(event_id)
-        self.stream.xack(self.stream_name, self.group, msg_id)
-        self.processed += 1
+            self.store.record_failure(event_id, attempts, error)
+        except Exception:  # could not record it: keep it pending rather than drop it
+            log.exception("event %s: score_failures write failed; message stays pending", event_id)
+            return
+        log.error("event %s gave up after %d attempts: %s", event_id, attempts, error)
+        self._ack(msg_ids)
 
-    def process(self, event_id: str, event_type: str | None) -> str:
-        if event_type != PAYMENT:
-            return "skipped"
-        mv = self.info.model_version
-        if self.store.exists(event_id, mv):
-            return "duplicate"
+    def _prepare(self, event_id: str) -> tuple[int, dict, float | None]:
         key = self.upstream.get_event(event_id)["idempotency_key"]
         if not key.startswith(KEY_PREFIX):
             raise ValueError(f"unexpected idempotency_key {key!r}")
@@ -149,11 +143,59 @@ class Scorer:
         if not raw:
             raise LookupError(f"no features for TransactionID {txn_id}")
         row = online.online_features(self.features, online.decode_row(raw, self.text_columns, self.columns))
-        s = score(self.info, row)
         posted = self.features.get(online.POSTED_KEY.format(txn_id))
-        self.store.insert_score({
-            "event_id": event_id, "transaction_id": txn_id, "model_version": mv, "role": self.role,
-            "score_raw": s.score_raw, "score_cal": s.score_cal, "decision": s.decision,
-            "inference_ms": s.inference_ms, "e2e_ms": (self.now_ms() - float(posted)) if posted else None,
-        })
-        return "scored"
+        return txn_id, row, float(posted) if posted else None
+
+    def handle_batch(self, messages) -> None:
+        mv = self.info.model_version
+        groups: dict[str, list] = {}
+        for msg_id, fields in messages:
+            event_id = fields.get("event_id")
+            if not event_id:
+                log.error("message %s has no event_id; ACK and drop: %s", msg_id, fields)
+                self._ack([msg_id])
+            elif fields.get("type") != PAYMENT:
+                self._ack([msg_id])
+            else:
+                groups.setdefault(event_id, []).append(msg_id)
+        if not groups:
+            return
+        try:
+            done = self.store.existing(list(groups), mv)
+        except Exception as exc:
+            for event_id, ids in groups.items():
+                self._failed(event_id, ids, exc)
+            return
+
+        prepared = []
+        for event_id, ids in groups.items():
+            if event_id in done:  # redelivery after a crash between INSERT and ACK
+                self._ack(ids)
+                continue
+            try:
+                prepared.append((event_id, ids, *self._prepare(event_id)))
+            except Exception as exc:
+                self._failed(event_id, ids, exc)
+        if not prepared:
+            return
+        try:
+            scores = score_batch(self.info, [p[3] for p in prepared])
+        except Exception as exc:
+            for event_id, ids, *_ in prepared:
+                self._failed(event_id, ids, exc)
+            return
+
+        now = self.now_ms()
+        for (event_id, ids, txn_id, _row, posted), s in zip(prepared, scores):
+            try:
+                self.store.insert_score({
+                    "event_id": event_id, "transaction_id": txn_id, "model_version": mv, "role": self.role,
+                    "score_raw": s.score_raw, "score_cal": s.score_cal, "decision": s.decision,
+                    "inference_ms": s.inference_ms, "e2e_ms": (now - posted) if posted is not None else None,
+                })
+            except Exception as exc:
+                self._failed(event_id, ids, exc)
+                continue
+            if self.on_inserted is not None:
+                self.on_inserted(event_id)
+            self._ack(ids)  # ACK only after the row is written
