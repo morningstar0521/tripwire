@@ -98,3 +98,21 @@ def test_shadow_store_sql(fake_conn):
     store.log_decision("promotion_test", {"x": 1})
     sql = " ".join(s for s, _ in fake_conn.calls)
     assert "role = 'challenger'" in sql and "matured_at <= now()" in sql and "INSERT INTO decisions_log" in sql
+
+
+def test_promote_also_logs_the_promote_action():
+    logged = []
+
+    class Store:
+        def paired_rows(self, champion, challenger):
+            return _rows(chal_noise=0.2)
+
+        def log_decision(self, rule, detail):
+            logged.append((rule, detail))
+
+    out = shadow.run_shadow(Store(), "champion-a", "challenger-b", n_resamples=200)
+    assert out["decision"] == "promote"
+    assert [r for r, _ in logged] == ["promotion_test", "promote"]
+    assert logged[1][1] == {"from": "champion-a", "to": "challenger-b", "manual_step":
+                            "set TW_MODEL_DIR to the challenger's directory and restart the scorer",
+                            "label": shadow.LABEL}

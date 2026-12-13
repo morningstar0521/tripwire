@@ -36,6 +36,8 @@ def test_pipeline_end_to_end(tmp_path):
     assert 1 <= len(ref["top_features_by_gain"]) <= 10
     assert set(ref["features"]) == set(ref["monitored_features"]) >= set(ref["top_features_by_gain"])
     assert ref["score_reference"]["window"] == "val"
+    vp = ref["val_performance"]
+    assert vp["window"] == "val" and 0 <= vp["recall_at_cost_threshold"] <= 1 and vp["positives"] > 0
     thr = json.loads((champ / "threshold.json").read_text())
     assert thr["label"].startswith("ASSUMPTION")
 

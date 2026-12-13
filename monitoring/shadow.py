@@ -139,6 +139,10 @@ def run_shadow(store, champion: str, challenger: str, **kw) -> dict:
     out = {"champion": champion, "challenger": challenger, **evaluate(store.paired_rows(champion, challenger), **kw)}
     if out["status"] == "ok":
         store.log_decision("promotion_test", out)
+        if out["decision"] == "promote":  # the switch itself stays a manual, reviewed config change
+            store.log_decision("promote", {"from": champion, "to": challenger, "manual_step":
+                                           "set TW_MODEL_DIR to the challenger's directory and restart the scorer",
+                                           "label": LABEL})
     return out
 
 

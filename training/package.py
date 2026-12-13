@@ -19,7 +19,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from training.threshold import ASSUMPTIONS
+from training.threshold import ASSUMPTIONS, flag_for_review
 
 MANIFEST_FILES = ["model.txt", "calibrator.joblib", "threshold.json", "reference_stats.json", "train_meta.json"]
 MANIFEST_NAME = "MANIFEST.sha256"
@@ -113,10 +113,19 @@ def main(argv: list[str] | None = None) -> None:
     p_val = joblib.load(model_dir / "calibrator.joblib").predict(booster.predict(frame_from_meta(val, meta)))
     score_ref = numeric_reference(pd.Series(p_val))
     score_ref["window"] = "val"
+    y_val = val["isFraud"].to_numpy()
+    flagged = flag_for_review(p_val, val["TransactionAmt"].to_numpy(), ASSUMPTIONS["C_fn"], ASSUMPTIONS["C_review"])
+    positives = int((y_val == 1).sum())
+    val_performance = {  # baseline for the recall rule (monitoring.trigger); val also drove early stopping
+        "window": "val", "rows": int(len(y_val)), "positives": positives,
+        "recall_at_cost_threshold": float((flagged & (y_val == 1)).sum() / max(positives, 1)),
+        "precision_at_cost_threshold": float((flagged & (y_val == 1)).sum() / max(int(flagged.sum()), 1)),
+        "review_rate": float(flagged.mean()),
+    }
 
     (model_dir / "reference_stats.json").write_text(json.dumps({
         "window": "train", "top_features_by_gain": top, "monitored_features": monitored, "features": features,
-        "score_reference": score_ref,
+        "score_reference": score_ref, "val_performance": val_performance,
         "note": "Statistics of IEEE-CIS data. Never publish (competition rules 7A/7B).",
     }, indent=2))
     (model_dir / "threshold.json").write_text(json.dumps({
