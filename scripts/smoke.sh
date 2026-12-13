@@ -204,4 +204,15 @@ out=$($DC exec -T -e TRIGGER_MIN_POSITIVES=20 scorer python -m monitoring.trigge
 echo "$out"
 [[ $out == *"RECALL model=fixture-model-"* && $out == *"RULE "* ]] || fail "trigger output"
 
+echo "== dashboard snapshot from the live DB (aggregates only, no ids)"
+snap=$($DC exec -T dashboard python snapshot.py 2>&1) || fail "snapshot: $snap"
+echo "$snap" | python3 -c '
+import json, sys
+s = json.load(sys.stdin)
+t = json.dumps(s)
+assert "event_id" not in t and "transaction_id" not in t, "ids in snapshot"
+assert len(s["score_hist"]) == 40 and s["disagreement"] and s["psi_latest"] and len(s["decisions"]) >= 2, "panels empty"
+print("snapshot ok:", {k: len(v) for k, v in s.items() if isinstance(v, list)})
+' || fail "snapshot content"
+
 echo "SMOKE OK"
