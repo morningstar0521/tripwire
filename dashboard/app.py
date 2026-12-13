@@ -1,7 +1,8 @@
 """Tripwire dashboard: header strip + three panels. Read-only, no controls.
 
 Live mode (default): reads the tripwire DB (DATABASE_URL) and consumer-group lag (STREAM_REDIS_URL).
-Snapshot mode (SNAPSHOT_PATH=snapshot/data.json): reads an aggregate snapshot, for the hosted copy.
+Snapshot mode (SNAPSHOT_PATH, or snapshot/data.json when no DATABASE_URL is set): aggregate snapshot, for the
+hosted copy (Streamlit Community Cloud needs no secrets).
 Both modes render the same aggregates: live mode builds a snapshot in memory first.
 Colors: champion = categorical slot 1 (blue), challenger = slot 2 (orange), fixed order.
 """
@@ -36,7 +37,8 @@ def live_snapshot() -> dict:
 
 
 def load() -> dict:
-    path = os.environ.get("SNAPSHOT_PATH")
+    default = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "snapshot", "data.json")
+    path = snapshot.resolve_path(os.environ, os.path.normpath(default))
     if path:
         with open(path) as f:
             return snapshot.load(json.load(f))

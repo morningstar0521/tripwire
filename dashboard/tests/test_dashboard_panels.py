@@ -109,3 +109,12 @@ def test_thresholds_match_the_drift_job():
     from monitoring import psi
 
     assert (panels.MONITOR, panels.REVIEW) == (psi.MONITOR, psi.REVIEW)
+
+
+def test_snapshot_path_resolution(tmp_path):
+    default = tmp_path / "data.json"
+    assert snapshot.resolve_path({"SNAPSHOT_PATH": "/x.json"}, default) == "/x.json"
+    assert snapshot.resolve_path({}, default) is None                      # no snapshot file: live mode
+    default.write_text("{}")
+    assert snapshot.resolve_path({}, default) == str(default)              # hosted copy: no DB configured
+    assert snapshot.resolve_path({"DATABASE_URL": "postgres://x"}, default) is None   # a DB wins over the file

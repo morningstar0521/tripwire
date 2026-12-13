@@ -42,6 +42,15 @@ def build(data: dict, generated_at: str | None = None) -> dict:
             "header": data["header"], **{k: _records(v) for k, v in tables.items()}}
 
 
+def resolve_path(env, default) -> str | None:
+    """SNAPSHOT_PATH wins; else the committed snapshot when no database is configured (the hosted copy)."""
+    if env.get("SNAPSHOT_PATH"):
+        return env["SNAPSHOT_PATH"]
+    if not env.get("DATABASE_URL") and os.path.exists(default):
+        return str(default)
+    return None
+
+
 def load(snap: dict) -> dict:
     out = {"label": snap["label"], "header": snap["header"], "generated_at": snap["generated_at"]}
     for name in TABLES:
