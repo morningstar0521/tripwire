@@ -78,7 +78,8 @@ def create_app(model_dir: str | Path | None = None, database_url: str | None = N
                start_loop: bool | None = None, scorer_factory=default_scorer_factory) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        info = load_model(Path(model_dir or os.environ["MODEL_DIR"]))  # model first: no DB needed to reject it
+        threads = os.environ.get("PREDICT_THREADS") or None  # LightGBM threads per single-row predict
+        info = load_model(Path(model_dir or os.environ["MODEL_DIR"]), predict_threads=int(threads) if threads else None)
         url = database_url or os.environ["DATABASE_URL"]
         with connect_with_retry(connect, url, db_attempts, db_retry_delay) as conn:
             applied = apply_migrations(conn)
@@ -130,7 +131,7 @@ def create_app(model_dir: str | Path | None = None, database_url: str | None = N
         info = app.state.model
         return {"model_version": info.model_version, "model_dir": str(info.model_dir),
                 "versions": info.versions, "git_sha": info.meta.get("git_sha"),
-                "calibration": info.threshold.get("calibration")}
+                "calibration": info.threshold.get("calibration"), "predict_threads": info.predict_threads}
 
     return app
 

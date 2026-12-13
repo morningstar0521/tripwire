@@ -28,7 +28,8 @@ def model_input(info, row: dict) -> pd.DataFrame:
 def score(info, row: dict) -> Score:
     """inference_ms: features already built -> calibrated score (model input, LightGBM, calibrator)."""
     t0 = time.perf_counter()
-    raw = float(info.booster.predict(model_input(info, row))[0])
+    kwargs = {"num_threads": info.predict_threads} if getattr(info, "predict_threads", None) else {}
+    raw = float(info.booster.predict(model_input(info, row), **kwargs)[0])
     cal = float(info.calibrator.predict(np.array([raw]))[0])
     ms = (time.perf_counter() - t0) * 1000.0
     thr = info.threshold

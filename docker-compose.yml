@@ -81,6 +81,7 @@ services:
       # Real model: set TW_MODEL_DIR=/models/champion in .env after `make data prep m2`.
       MODEL_DIR: ${TW_MODEL_DIR:-/opt/tripwire/fixture-model}
       SCORER_LOOP: '1'
+      PREDICT_THREADS: ${PREDICT_THREADS:-}   # LightGBM threads per single-row predict (empty = all cores)
       MAX_ATTEMPTS: '5'              # deliveries before score_failures + ACK
       CLAIM_IDLE_MS: ${CLAIM_IDLE_MS:-30000}   # pending this long -> XAUTOCLAIM retries it
       CHALLENGER_MODEL_DIR: ${TW_CHALLENGER_DIR:-/opt/tripwire/fixture-challenger}   # for python -m monitoring.shadow
@@ -114,6 +115,7 @@ services:
       # Default: fixture challenger baked into the image. Real: TW_CHALLENGER_DIR=/models/<dir> in .env.
       MODEL_DIR: ${TW_CHALLENGER_DIR:-/opt/tripwire/fixture-challenger}
       SCORER_LOOP: '1'
+      PREDICT_THREADS: ${PREDICT_THREADS:-}   # LightGBM threads per single-row predict (empty = all cores)
       MAX_ATTEMPTS: '5'
       CLAIM_IDLE_MS: ${CLAIM_IDLE_MS:-30000}
     volumes:

@@ -39,3 +39,14 @@ def test_online_scores_equal_offline_batch(model_dir, processed_fixture_dir):
         assert s.decision == ("review" if offline_review[i] else "clear")
         assert s.inference_ms >= 0
     assert np.isfinite(offline_raw).all()
+
+
+def test_single_thread_predict_gives_identical_scores(model_dir, processed_fixture_dir):
+    """PREDICT_THREADS only changes speed: every score must be bit-for-bit the same."""
+    default = scorer_model.load_model(model_dir)
+    single = scorer_model.load_model(model_dir, predict_threads=1)
+    assert default.predict_threads is None and single.predict_threads == 1
+    df = pd.read_parquet(processed_fixture_dir / "test.parquet")
+    for rec in df.to_dict("records")[:50]:
+        a, b = scoring.score(default, rec), scoring.score(single, rec)
+        assert (a.score_raw, a.score_cal, a.decision) == (b.score_raw, b.score_cal, b.decision)

@@ -54,9 +54,10 @@ class ModelInfo:
     threshold: dict
     booster: lgb.Booster
     calibrator: object
+    predict_threads: int | None = None  # None = LightGBM default (all cores); scores are identical either way
 
 
-def load_model(model_dir: Path) -> ModelInfo:
+def load_model(model_dir: Path, predict_threads: int | None = None) -> ModelInfo:
     from training.train import load_lgbm
 
     model_dir = Path(model_dir)
@@ -71,4 +72,5 @@ def load_model(model_dir: Path) -> ModelInfo:
         threshold=json.loads((model_dir / "threshold.json").read_text()),
         booster=load_lgbm(model_dir / "model.txt"),
         calibrator=joblib.load(model_dir / "calibrator.joblib"),
+        predict_threads=predict_threads,
     )

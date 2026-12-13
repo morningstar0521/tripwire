@@ -136,3 +136,12 @@ def test_scorer_factory_reads_role_and_group(monkeypatch, model_dir):
     assert s.group == "fraud-shadow" and s.role == "challenger"
     monkeypatch.delenv("ROLE")
     assert scorer_app.default_scorer_factory(scorer_model.load_model(model_dir), "postgresql://x").role == "champion"
+
+
+def test_predict_threads_comes_from_env(model_dir, fake_conn_cls, monkeypatch):
+    monkeypatch.setenv("PREDICT_THREADS", "1")
+    with TestClient(_app(model_dir, lambda url, **kw: fake_conn_cls())) as client:
+        assert client.get("/model_version").json()["predict_threads"] == 1
+    monkeypatch.setenv("PREDICT_THREADS", "")
+    with TestClient(_app(model_dir, lambda url, **kw: fake_conn_cls())) as client:
+        assert client.get("/model_version").json()["predict_threads"] is None
