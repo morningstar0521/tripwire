@@ -8,6 +8,9 @@ drift monitoring, shadow deployment, a promotion test with criteria fixed in adv
 ![LightGBM](https://img.shields.io/badge/model-LightGBM-success)
 ![Stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Redis%20Streams%20%C2%B7%20Postgres%20%C2%B7%20Docker-informational)
 
+**Live dashboard:** [tripwire-fraud.streamlit.app](https://tripwire-fraud.streamlit.app/) (snapshot of a real local run;
+no login).
+
 Tripwire subscribes to the fan-out stream of my
 [Idempotent Event Processor](https://github.com/morningstar0521/Idempotent-Event-Processor), scores every captured
 payment with a calibrated LightGBM model, and routes risky ones to a review queue. It is built to answer the
