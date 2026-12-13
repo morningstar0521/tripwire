@@ -3,7 +3,7 @@ COMP := ieee-fraud-detection
 RAW := data/raw
 
 .PHONY: data prep fixture prep-fixture train ablations calibrate evaluate package m2 seeds seed-report notebook-check test \
-	fixture-model up down smoke replay drift drift-demo challenger shadow shadow-demo trigger retrain-cycle snapshot
+	fixture-model up down smoke replay drift drift-demo challenger shadow shadow-demo trigger retrain-cycle snapshot latency showcase
 
 ## Download the labelled IEEE-CIS train files with YOUR Kaggle credentials.
 ## Accept the competition rules on Kaggle first. Data is never committed.
@@ -110,6 +110,14 @@ snapshot:
 	mkdir -p snapshot
 	docker compose exec -T dashboard python snapshot.py > snapshot/data.json
 	@echo "wrote snapshot/data.json (aggregates only). Preview: SNAPSHOT_PATH=snapshot/data.json streamlit run dashboard/app.py"
+
+## Real data only (Mac): champion latency at a steady 50/s, default threads vs PREDICT_THREADS=1 (~5 min)
+latency:
+	scripts/latency.sh
+
+## Real data only (Mac): one showcase run (champion + retrained challenger) -> snapshot/data.json (~15-20 min)
+showcase:
+	scripts/showcase.sh
 
 ## Replay rows through the Event Processor (fixture by default; .env TW_DATA_DIR + REPLAY_WINDOW for real data)
 replay:
