@@ -12,6 +12,7 @@ matplotlib>=3.8   # reliability diagram in training/evaluate.py
 jupyterlab>=4     # optional: open training/notebooks/01_walkthrough.ipynb (make notebook-check needs no Jupyter)
 pyyaml>=6        # tests/test_compose.py
 # scorer + dashboard code (their images pin exact versions in scoring-service/ and dashboard/requirements.txt)
+streamlit>=1.40     # dashboard render test (AppTest)
 fastapi>=0.115
 httpx>=0.27      # fastapi TestClient
 uvicorn>=0.30

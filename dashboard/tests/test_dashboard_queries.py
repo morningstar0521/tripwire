@@ -25,7 +25,7 @@ class Conn:
 
 
 def test_header_counts():
-    conn = Conn({"FROM scores WHERE role": ("champion-abc123",), "count(*) FROM scores": (3,),
+    conn = Conn({"model_version FROM scores": ("champion-abc123",), "count(*) FROM scores": (3,),
                  "count(*) FROM score_failures": (1,)})
     assert queries.header(conn) == {"schema_ready": True, "events_scored": 3, "score_failures": 1,
                                     "champion_version": "champion-abc123"}
@@ -40,3 +40,10 @@ def test_header_when_scorer_has_not_applied_schema_yet():
     conn = Conn(missing_schema=True)
     assert queries.header(conn) == {"schema_ready": False}
     assert conn.rolled_back
+
+
+def test_panel_queries_select_no_transaction_ids():
+    from dashboard import queries
+
+    for sql in queries.PANEL_SQL.values():
+        assert "transaction_id" not in sql

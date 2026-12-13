@@ -1,27 +1,145 @@
-"""Tripwire dashboard: header strip from the tripwire DB.
+"""Tripwire dashboard: header strip + three panels. Read-only, no controls.
 
-Planned panels: score distribution, PSI per feature, champion-challenger disagreement.
-Read-only, no controls. Env: DATABASE_URL.
+Live mode (default): reads the tripwire DB (DATABASE_URL) and consumer-group lag (STREAM_REDIS_URL).
+Snapshot mode (SNAPSHOT_PATH=snapshot/data.json): reads an aggregate snapshot, for the hosted copy.
+Both modes render the same aggregates: live mode builds a snapshot in memory first.
+Colors: champion = categorical slot 1 (blue), challenger = slot 2 (orange), fixed order.
 """
+import json
 import os
+import sys
 
-import psycopg
-import streamlit as st
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from queries import header
+import altair as alt  # noqa: E402
+import pandas as pd  # noqa: E402
+import streamlit as st  # noqa: E402
+
+import panels  # noqa: E402
+import snapshot  # noqa: E402
+
+ROLE_COLORS = alt.Scale(domain=["champion", "challenger"], range=["#257de0", "#f47230"])
+REF_GRAY = "#8c8c8c"
+
+
+@st.cache_data(ttl=10)
+def live_snapshot() -> dict:
+    import psycopg
+
+    import queries
+
+    with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5) as conn:
+        data = queries.fetch(conn, os.environ.get("STREAM_REDIS_URL"))
+    snap = snapshot.build(data)
+    snap["label"] = "Live view of a local run. Synthetic replay of IEEE-CIS historical data. Not production."
+    return snap
+
+
+def load() -> dict:
+    path = os.environ.get("SNAPSHOT_PATH")
+    if path:
+        with open(path) as f:
+            return snapshot.load(json.load(f))
+    return snapshot.load(live_snapshot())
+
+
+def header(h: dict) -> None:
+    if not h.get("schema_ready", True):
+        st.info("Waiting for the scorer to apply the tripwire schema.")
+        return
+    lag = h.get("group_lag")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Events scored (champion)", f"{h.get('events_scored') or 0:,}")
+    c2.metric("Score failures", f"{h.get('score_failures') or 0:,}")
+    c3.metric("Max group lag (undelivered)", f"{max(v or 0 for v in lag.values()):,}" if lag else "n/a")
+    if lag:
+        c3.caption(", ".join(f"{g}: {v}" for g, v in lag.items()))
+    c4.metric("Champion version", h.get("champion_version") or "none yet")
+
+
+def score_panel(hist: pd.DataFrame, progress: pd.DataFrame) -> None:
+    st.subheader("1. Calibrated score distribution")
+    if hist.empty:
+        st.info("No scores yet.")
+        return
+    left, right = st.columns(2)
+    hist = hist.assign(bin_mid=(hist["bin_low"] + hist["bin_high"]) / 2)
+    left.altair_chart(
+        alt.Chart(hist).mark_line(strokeWidth=2, point=alt.OverlayMarkDef(size=40)).encode(
+            x=alt.X("bin_mid:Q", title="calibrated score (20 bins)"),
+            y=alt.Y("share:Q", title="share of scored events", axis=alt.Axis(format="%")),
+            color=alt.Color("role:N", scale=ROLE_COLORS, title=None),
+            tooltip=["role", alt.Tooltip("bin_low:Q", format=".2f"), alt.Tooltip("bin_high:Q", format=".2f"),
+                     "count:Q", alt.Tooltip("share:Q", format=".1%")]),
+        width="stretch")
+    right.altair_chart(
+        alt.Chart(progress).mark_line(strokeWidth=2).encode(
+            x=alt.X("bucket:Q", scale=alt.Scale(domain=[1, 20]), axis=alt.Axis(format="d", tickMinStep=1), title="replay progress (20 equal buckets of scored events)"),
+            y=alt.Y("p90:Q", title="90th percentile score"),
+            color=alt.Color("role:N", scale=ROLE_COLORS, title=None),
+            tooltip=["role", "bucket", alt.Tooltip("p50:Q", format=".3f"), alt.Tooltip("p90:Q", format=".3f"),
+                     "count:Q"]),
+        width="stretch")
+
+
+def psi_panel(latest: pd.DataFrame, history: pd.DataFrame, decisions: pd.DataFrame) -> None:
+    st.subheader("2. Feature drift (PSI vs the training window)")
+    if latest.empty:
+        st.info("No drift run yet (make drift).")
+    else:
+        features = latest[latest["feature"] != "score_cal"]
+        refs = pd.DataFrame({"psi": [panels.MONITOR, panels.REVIEW], "label": ["0.10 monitor", "0.20 retrain review"]})
+        bars = alt.Chart(features).mark_bar(cornerRadiusEnd=4, color="#257de0").encode(
+            x=alt.X("psi:Q", title="PSI, latest drift run", scale=alt.Scale(domainMin=0)),
+            y=alt.Y("feature:N", sort="-x", title=None, scale=alt.Scale(paddingInner=0.35)),
+            tooltip=["feature", alt.Tooltip("psi:Q", format=".4f"), "band"])
+        rules = alt.Chart(refs).mark_rule(strokeDash=[4, 4], color=REF_GRAY, strokeWidth=1.5).encode(
+            x="psi:Q", tooltip=["label"])
+        st.altair_chart(alt.layer(bars, rules).properties(height=28 * len(features) + 30), width="stretch")
+        st.caption("Dashed lines: 0.10 = monitor more often, 0.20 = retrain review. Bars left of 0.10 "
+                   "are normal.")
+        score_row = latest[latest["feature"] == "score_cal"]
+        if not score_row.empty:
+            st.caption(f"Score drift (score_cal vs the val window): PSI {score_row['psi'].iloc[0]:.4f}")
+    if len(history) > 1:
+        line = alt.Chart(history).mark_line(strokeWidth=2, point=True, color="#257de0").encode(
+            x=alt.X("window_end:T", title="drift run"), y=alt.Y("psi:Q", title="highest feature PSI"),
+            tooltip=["window_end:T", "feature", alt.Tooltip("psi:Q", format=".4f")])
+        fired = decisions[decisions["rule"] == "psi_review"] if not decisions.empty else decisions
+        layers = [line, alt.Chart(pd.DataFrame({"psi": [panels.REVIEW]})).mark_rule(
+            strokeDash=[4, 4], color=REF_GRAY).encode(y="psi:Q")]
+        if not fired.empty:
+            layers.append(alt.Chart(fired).mark_rule(color="#404040", strokeWidth=2).encode(
+                x="created_at:T", tooltip=["rule", "summary"]))
+        st.altair_chart(alt.layer(*layers), width="stretch")
+        st.caption("Highest feature PSI per drift run. Dashed line: 0.20. Solid vertical line: a psi_review "
+                   "rule fired (hover for details).")
+    if not decisions.empty:
+        st.markdown("**Rule firings** (decisions_log)")
+        st.dataframe(decisions, hide_index=True, width="stretch")
+
+
+def disagreement_panel(d: pd.DataFrame) -> None:
+    st.subheader("3. Champion vs challenger disagreement")
+    if d.empty:
+        st.info("No challenger scores yet (docker compose --profile shadow up -d).")
+        return
+    total, differ = int(d["paired"].sum()), int(d["disagreements"].sum())
+    st.caption(f"{differ:,} of {total:,} paired events got different decisions ({differ / total:.1%}). "
+               "Replay-based shadow on historical data; challenger decisions never feed the review queue.")
+    st.altair_chart(
+        alt.Chart(d).mark_line(strokeWidth=2, point=True, color="#f47230").encode(
+            x=alt.X("bucket:Q", scale=alt.Scale(domain=[1, 20]), axis=alt.Axis(format="d", tickMinStep=1), title="replay progress (20 equal buckets of paired events)"),
+            y=alt.Y("rate:Q", title="decision disagreement rate", axis=alt.Axis(format="%")),
+            tooltip=["bucket", "paired", "disagreements", alt.Tooltip("rate:Q", format=".1%")]),
+        width="stretch")
+
 
 st.set_page_config(page_title="Tripwire", layout="wide")
+data = load()
 st.title("Tripwire")
-st.caption("Synthetic replay of IEEE-CIS historical data. Not production, not real users, not real INR.")
-
-with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5) as conn:
-    h = header(conn)
-
-if not h["schema_ready"]:
-    st.info("Waiting for the scorer to apply the tripwire schema.")
-else:
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Events scored", h["events_scored"])
-    c2.metric("Score failures", h["score_failures"])
-    c3.metric("Champion version", h["champion_version"] or "none yet")
-st.write("Panels (score distribution, PSI, champion vs challenger) are not built yet.")
+st.caption(data["label"])
+header(data["header"])
+score_panel(data["score_hist"], data["score_progress"])
+psi_panel(data["psi_latest"], data["psi_history"], data["decisions"])
+disagreement_panel(data["disagreement"])
