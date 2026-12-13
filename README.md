@@ -3,6 +3,7 @@
 **Real-time fraud risk scoring on an exactly-once payment event pipeline, with the full MLOps loop around the model:
 drift monitoring, shadow deployment, a promotion test with criteria fixed in advance, and a retraining trigger.**
 
+[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://tripwire-fraud.streamlit.app/)
 [![CI](https://github.com/morningstar0521/tripwire/actions/workflows/ci.yml/badge.svg)](https://github.com/morningstar0521/tripwire/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%20%7C%203.13-blue)
 ![LightGBM](https://img.shields.io/badge/model-LightGBM-success)
