@@ -22,6 +22,20 @@ import snapshot  # noqa: E402
 
 ROLE_COLORS = alt.Scale(domain=["champion", "challenger"], range=["#257de0", "#f47230"])
 REF_GRAY = "#8c8c8c"
+REPO = "https://github.com/morningstar0521/tripwire"
+GLOSSARY = """
+- **Replay**: historical IEEE-CIS transactions sent through the payment pipeline as if they were arriving now.
+  Synthetic: no real users or money.
+- **Champion**: the model whose decisions are used. **Challenger**: a candidate model that scores the same
+  events in shadow; its decisions are recorded but never used.
+- **Calibrated score**: the model's estimated probability that a transaction is fraud (0 to 1).
+- **Review decision**: send to manual review when expected fraud loss (score x amount) beats the review cost.
+- **PSI (population stability index)**: how much a feature's distribution has moved away from the training
+  data. Below 0.10 normal, 0.10-0.20 watch, above 0.20 retrain review.
+- **Promotion test**: the challenger replaces the champion only if it is better on matured labels (bootstrap
+  confidence interval and McNemar test) and not more than 1.5x slower.
+- **Lag**: events published to the stream but not yet read by a model. 0 means fully caught up.
+"""
 
 
 @st.cache_data(ttl=10)
@@ -52,13 +66,17 @@ def header(h: dict) -> None:
         return
     lag = h.get("group_lag")
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Events scored (champion)", f"{h.get('events_scored') or 0:,}")
-    c2.metric("Score failures", f"{h.get('score_failures') or 0:,}")
-    c3.metric("Max group lag (undelivered)", f"{max(v or 0 for v in lag.values()):,}" if lag else "n/a")
+    c1.metric("Events scored (champion)", f"{h.get('events_scored') or 0:,}",
+              help="Replayed payment events the live model scored, exactly once each.")
+    c2.metric("Score failures", f"{h.get('score_failures') or 0:,}",
+              help="Events that still failed after 5 attempts and were set aside instead of silently dropped.")
+    c3.metric("Max group lag (undelivered)", f"{max(v or 0 for v in lag.values()):,}" if lag else "n/a",
+              help="Events waiting in the stream for each model. 0 means both are caught up.")
     if lag:
         c3.caption(", ".join(f"{g}: {v}" for g, v in lag.items()))
     version = h.get("champion_version")
-    c4.metric("Champion model", version.rsplit("-", 1)[0] if version else "none yet")
+    c4.metric("Champion model", version.rsplit("-", 1)[0] if version else "none yet",
+              help="The model whose review decisions are used. The suffix is a hash of its files.")
     if version:
         c4.caption(f"version {version}")
 
@@ -68,6 +86,10 @@ def score_panel(hist: pd.DataFrame, progress: pd.DataFrame) -> None:
     if hist.empty:
         st.info("No scores yet.")
         return
+    st.caption("How to read this: left, how each model's fraud probabilities are spread across scored events. "
+               "Most transactions are legitimate, so most scores sit near 0; the log scale keeps the rare high "
+               "scores (the ones sent to review) visible. Right, the 90th-percentile score in each twentieth of "
+               "the replay: a flat line means scoring stayed stable over time.")
     left, right = st.columns(2)
     # fraud is rare, so most scores sit in the lowest bin: a log y-axis keeps the tail (where reviews happen) visible
     hist = hist.assign(bin_mid=(hist["bin_low"] + hist["bin_high"]) / 2)
@@ -89,6 +111,9 @@ def score_panel(hist: pd.DataFrame, progress: pd.DataFrame) -> None:
 
 def psi_panel(latest: pd.DataFrame, history: pd.DataFrame, decisions: pd.DataFrame) -> None:
     st.subheader("2. Feature drift (PSI vs the training window)")
+    st.caption("How to read this: each bar compares one input feature in the replayed events with the training "
+               "data. Short bars (below 0.10) mean the data still looks like what the model learned from; a bar "
+               "past 0.20 would log a retrain review. The table lists every decision the automated checks made.")
     if latest.empty:
         st.info("No drift run yet (make drift).")
     else:
@@ -126,6 +151,9 @@ def psi_panel(latest: pd.DataFrame, history: pd.DataFrame, decisions: pd.DataFra
 
 def disagreement_panel(d: pd.DataFrame) -> None:
     st.subheader("3. Champion vs challenger disagreement")
+    st.caption("How to read this: the challenger scores the same events in shadow. This shows how often it would "
+               "have made a different review decision. Disagreement alone does not mean better or worse: the "
+               "promotion test on matured labels decides that.")
     if d.empty:
         st.info("No challenger scores yet (docker compose --profile shadow up -d).")
         return
@@ -140,9 +168,16 @@ def disagreement_panel(d: pd.DataFrame) -> None:
 
 st.set_page_config(page_title="Tripwire", layout="wide")
 data = load()
-st.title("Tripwire")
+st.title("Tripwire: real-time fraud risk scoring")
 st.caption(data["label"])
+with st.container(border=True):
+    st.markdown("**What you're looking at.** Historical card transactions were replayed through an exactly-once "
+                "payment pipeline and scored for fraud as they arrived. This page shows how the models behaved "
+                f"and what the automated checks concluded. Code and full results: [GitHub]({REPO}).")
+    st.markdown("\n".join(f"- {line}" for line in panels.takeaways(data)))
 header(data["header"])
 score_panel(data["score_hist"], data["score_progress"])
 psi_panel(data["psi_latest"], data["psi_history"], data["decisions"])
 disagreement_panel(data["disagreement"])
+with st.expander("Glossary"):
+    st.markdown(GLOSSARY)

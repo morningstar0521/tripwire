@@ -140,3 +140,35 @@ def test_stretch_falls_back_for_older_streamlit():
     compat.stretch(old_api, "chart")
     compat.stretch(int_width_api, "chart")
     assert calls == [("new", "stretch"), ("old", True), ("int", True)]
+
+
+def _loaded(psi_values, decisions, with_challenger=True):
+    psi = pd.DataFrame({"window_end": pd.to_datetime(["2026-12-13"] * len(psi_values), utc=True),
+                        "feature": list(psi_values), "psi": list(psi_values.values())})
+    data = {"scores": _scores(with_challenger=with_challenger), "psi": psi,
+            "decisions": pd.DataFrame(decisions, columns=["created_at", "rule", "detail"]),
+            "header": {"schema_ready": True, "events_scored": 400, "score_failures": 0,
+                       "champion_version": "champion-aaa", "group_lag": {"fraud": 0}}}
+    return snapshot.load(snapshot.build(data, generated_at="2026-12-13T10:00:00+00:00"))
+
+
+def test_takeaways_state_what_the_data_shows():
+    t0 = pd.Timestamp("2026-12-13", tz="UTC")
+    data = _loaded({"D15": 0.074, "card1": 0.02, "score_cal": 0.005},
+                   [(t0, "promotion_test", {"decision": "promote", "challenger": "retrained-bbb"}),
+                    (t0, "recall_review", {"recall": 0.67, "val_recall": 0.755, "relative_drop": 0.113})])
+    text = " ".join(panels.takeaways(data))
+    assert "400 replayed transactions" in text and "challenger" in text
+    assert "No input drift" in text and "D15 0.074" in text
+    assert "passed the promotion test" in text
+    assert "recall 0.670 vs 0.755" in text
+    assert "disagree on" in text
+
+
+def test_takeaways_report_drift_and_rejection():
+    t0 = pd.Timestamp("2026-12-13", tz="UTC")
+    data = _loaded({"TransactionAmt": 0.31}, [(t0, "promotion_test", {"decision": "reject", "challenger": "x"})],
+                   with_challenger=False)
+    text = " ".join(panels.takeaways(data))
+    assert "TransactionAmt 0.310" in text and "retrain review" in text
+    assert "failed the promotion test" in text and "disagree" not in text

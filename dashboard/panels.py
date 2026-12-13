@@ -99,3 +99,43 @@ def decision_summaries(decisions: pd.DataFrame) -> pd.DataFrame:
         d = json.loads(detail) if isinstance(detail, str) else (detail or {})
         rows.append({"created_at": created_at, "rule": rule, "summary": _summary(rule, d)})
     return pd.DataFrame(rows, columns=["created_at", "rule", "summary"])
+
+
+def takeaways(data: dict) -> list[str]:
+    """Plain-language conclusions computed from the loaded snapshot (so they stay true if the data changes)."""
+    import re
+
+    h, out = data["header"], []
+    events, failures = h.get("events_scored") or 0, h.get("score_failures") or 0
+    shadow = not data["disagreement"].empty
+    out.append(f"{events:,} replayed transactions were scored by the live model (champion)"
+               + (" and, in shadow, by a candidate model (challenger)" if shadow else "")
+               + f"; {failures:,} failed.")
+
+    feats = data["psi_latest"]
+    feats = feats[feats["feature"] != "score_cal"] if not feats.empty else feats
+    if not feats.empty:
+        top = feats.sort_values("psi", ascending=False).iloc[0]
+        name = f"{top['feature']} {top['psi']:.3f}"
+        out.append({"normal": f"No input drift: every feature's PSI is below 0.10 (highest: {name}).",
+                    "monitor": f"Mild input drift: highest PSI {name} (0.10-0.20, watch it).",
+                    "retrain_review": f"Input drift: {name} crossed 0.20, so a retrain review was logged."}
+                   [band(top["psi"])])
+
+    d = data["decisions"]
+    tests = d[d["rule"] == "promotion_test"] if not d.empty else d
+    if not tests.empty:
+        promoted = tests.iloc[-1]["summary"].startswith("promote")
+        out.append("The challenger passed the promotion test (better on matured labels, not slower)."
+                   if promoted else "The challenger failed the promotion test, so the champion stays.")
+    recall = d[d["rule"].isin(["recall_review", "rollback"])] if not d.empty else d
+    if not recall.empty:
+        m = re.match(r"recall ([\d.]+) vs val ([\d.]+) \(([^)]+)\)", recall.iloc[-1]["summary"])
+        if m:
+            out.append(f"The recall rule flagged a drop on matured labels: recall {m[1]} vs {m[2]} on validation "
+                       f"({m[3]}).")
+    if shadow:
+        dis = data["disagreement"]
+        out.append(f"The two models disagree on {dis['disagreements'].sum() / dis['paired'].sum():.1%} of review "
+                   "decisions.")
+    return out
