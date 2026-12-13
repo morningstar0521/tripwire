@@ -3,7 +3,7 @@ COMP := ieee-fraud-detection
 RAW := data/raw
 
 .PHONY: data prep fixture prep-fixture train ablations calibrate evaluate package m2 seeds seed-report notebook-check test \
-	fixture-model up down smoke replay drift drift-demo challenger shadow shadow-demo
+	fixture-model up down smoke replay drift drift-demo challenger shadow shadow-demo trigger retrain-cycle
 
 ## Download the labelled IEEE-CIS train files with YOUR Kaggle credentials.
 ## Accept the competition rules on Kaggle first. Data is never committed.
@@ -96,6 +96,14 @@ shadow:
 ## Real data only (Mac): champion vs no-identity challenger on SHADOW_ROWS (20000) test rows + promotion test
 shadow-demo:
 	scripts/shadow_demo.sh
+
+## Recall rule (recall at cost threshold on matured labels vs val) -> decisions_log
+trigger:
+	docker compose exec -T scorer python -m monitoring.trigger
+
+## Real data only (Mac): shifted retrain -> offline compare -> shadow -> promotion test (~20-30 min)
+retrain-cycle:
+	scripts/retrain_cycle.sh
 
 ## Replay rows through the Event Processor (fixture by default; .env TW_DATA_DIR + REPLAY_WINDOW for real data)
 replay:

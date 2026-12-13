@@ -199,4 +199,9 @@ echo "$out"
 [[ $out == *"PROMOTION TEST: "* ]] || fail "no promotion test result"
 [ "$(q "SELECT count(*) FROM decisions_log WHERE rule = 'promotion_test'")" = 1 ] || fail "promotion_test not logged"
 
+echo "== recall rule on matured labels (fixture numbers mean nothing)"
+out=$($DC exec -T -e TRIGGER_MIN_POSITIVES=20 scorer python -m monitoring.trigger 2>&1) || fail "trigger job: $out"
+echo "$out"
+[[ $out == *"RECALL model=fixture-model-"* && $out == *"RULE "* ]] || fail "trigger output"
+
 echo "SMOKE OK"

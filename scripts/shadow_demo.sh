@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
-# Shadow demo on REAL data (Mac only: needs data/processed, artifacts/champion, artifacts/ablations/no_identity).
-# Champion vs challenger (LightGBM without identity features) on the first SHADOW_ROWS test-window rows,
-# then the pre-registered promotion test. Replay-based shadow on historical data; labels mature at once.
+# Shadow demo on REAL data (Mac only: needs data/processed, artifacts/champion and the challenger).
+# Champion vs challenger (SHADOW_CHALLENGER under artifacts/, default ablations/no_identity = LightGBM without
+# identity features) on the first SHADOW_ROWS test-window rows, then the pre-registered promotion test and the
+# recall rule. Replay-based shadow on historical data; labels mature at once.
 # Prints aggregate results only.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ROWS="${SHADOW_ROWS:-20000}"
-for p in artifacts/champion/MANIFEST.sha256 data/processed/test.parquet artifacts/ablations/no_identity/model.txt; do
+CHALLENGER="${SHADOW_CHALLENGER:-ablations/no_identity}"
+for p in artifacts/champion/MANIFEST.sha256 data/processed/test.parquet "artifacts/$CHALLENGER/model.txt"; do
   [ -e "$p" ] || { echo "missing $p: run make data prep m2 first"; exit 1; }
 done
-[ -e artifacts/ablations/no_identity/MANIFEST.sha256 ] || make challenger
-chmod -R a+rX artifacts/champion artifacts/ablations data/processed   # containers run as a non-root user
+if [ ! -e "artifacts/$CHALLENGER/MANIFEST.sha256" ]; then
+  [ "$CHALLENGER" = ablations/no_identity ] && make challenger || { echo "artifacts/$CHALLENGER is not packaged"; exit 1; }
+fi
+chmod -R a+rX artifacts data/processed   # containers run as a non-root user (local permission change only)
 
-export TW_MODEL_DIR=/models/champion TW_CHALLENGER_DIR=/models/ablations/no_identity TW_DATA_DIR=/data/processed
+export TW_MODEL_DIR=/models/champion TW_CHALLENGER_DIR="/models/$CHALLENGER" TW_DATA_DIR=/data/processed
 export REPLAY_WINDOW=test REPLAY_LIMIT="$ROWS" REPLAY_RATE=0 LABEL_DELAY=0
 DC="docker compose -p tripwire-shadow"
 trap '$DC down -v --remove-orphans >/dev/null 2>&1 || true' EXIT
@@ -51,5 +55,6 @@ done
 echo "both scored $ROWS after $((SECONDS - start))s"
 echo "scored $ROWS by each model, failures $(q 'SELECT count(*) FROM score_failures')"
 $DC exec -T scorer python -m monitoring.shadow
-echo "decisions_log: $(q "SELECT coalesce(string_agg(rule || ' ' || (detail->>'decision'), '; '), 'none') FROM decisions_log")"
+$DC exec -T -e TRIGGER_WINDOW="$ROWS" scorer python -m monitoring.trigger
+echo "decisions_log: $(q "SELECT coalesce(string_agg(rule || coalesce(' ' || (detail->>'decision'), ''), '; ' ORDER BY id), 'none') FROM decisions_log")"
 echo "SHADOW DEMO DONE"
