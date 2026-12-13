@@ -19,3 +19,12 @@ def test_no_long_dashes_in_tracked_text_files():
             continue
         bad += [f"{name}:{i}" for i, line in enumerate(text.splitlines(), 1) if any(d in line for d in LONG_DASHES)]
     assert not bad, bad
+
+
+def test_no_unverifiable_pre_registration_claim():
+    """The promotion criteria were fixed before the shadow runs, but public git history cannot show it."""
+    files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+    hits = [n for n in files if Path(ROOT / n).suffix in {".md", ".py"}
+            and "pre-registered" in (ROOT / n).read_text(encoding="utf-8").lower()
+            and n != "tests/test_style.py"]
+    assert not hits, hits

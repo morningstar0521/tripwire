@@ -24,7 +24,7 @@ Monitored: top-10 features by LightGBM gain + 6 velocity features. Rule: PSI >= 
   files to 4 decimals for every monitored feature: real-data evidence of training-serving parity.
 - Score drift (calibrated score vs the val window): 0.0082 natural, 0.0141 injected.
 
-## 2. Shadow scoring and the pre-registered promotion test
+## 2. Shadow scoring and the promotion test (criteria fixed in advance)
 
 Champion (consumer group `fraud`) and challenger (`fraud-shadow`) score the same replayed events; challenger
 decisions never feed the review queue. Promote only if all three hold: (1) bootstrap 95% CI of the PR-AUC

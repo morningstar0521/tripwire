@@ -1,4 +1,4 @@
-"""Shadow evaluation and the pre-registered promotion test (DRIFT_SHADOW_RETRAIN)."""
+"""Shadow evaluation and the promotion test (criteria fixed in advance)."""
 import math
 
 import numpy as np

@@ -139,7 +139,7 @@ def main(argv: list[str] | None = None) -> None:
         f"Method chosen on the cal window: **{calibration['chosen']}** "
         f"(Brier on 2nd half of cal: {', '.join(f'{k} {v:.5f}' for k, v in calibration['brier_second_half'].items())}).",
         f"Brier on test: raw {lgbm['brier_raw']:.5f} -> calibrated {lgbm['brier_calibrated']:.5f}. "
-        "Reliability diagram: `reliability_test.png`.",
+        "Reliability diagram: [reliability_test.png](reliability_test.png).",
         "", "## Cost threshold (LightGBM, calibrated, test window)", "",
         f"Rule: review if p * amount * C_fn > (1 - p) * C_review, with C_fn = {ASSUMPTIONS['C_fn']}, "
         f"C_review = {ASSUMPTIONS['C_review']}. **{ASSUMPTIONS['label']}.** Amounts: {ASSUMPTIONS['units']}.", "",

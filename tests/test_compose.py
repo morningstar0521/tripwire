@@ -107,3 +107,21 @@ def test_shadow_scorer_is_a_profiled_challenger_on_its_own_group():
     assert "ports" not in s  # internal only; the champion owns :8000
     assert compose()["scorer"]["environment"]["CHALLENGER_MODEL_DIR"] == \
         "${TW_CHALLENGER_DIR:-/opt/tripwire/fixture-challenger}"
+
+
+def test_env_example_documents_every_compose_variable():
+    import re
+
+    used = set(re.findall(r"\$\{([A-Z_]+)", (ROOT / "docker-compose.yml").read_text()))
+    example = (ROOT / ".env.example").read_text()
+    documented = set(re.findall(r"^#?\s*([A-Z_]+)=", example, re.M))
+    assert used <= documented, used - documented
+
+
+def test_make_help_is_the_default_and_lists_targets():
+    import subprocess
+
+    out = subprocess.run(["make", "-s", "--no-print-directory"], cwd=ROOT, capture_output=True, text=True,
+                         check=True).stdout
+    for target in ["smoke", "data", "m2", "replay", "drift", "retrain-cycle", "latency", "showcase", "help"]:
+        assert f"  {target} " in out, target

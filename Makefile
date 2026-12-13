@@ -2,11 +2,15 @@ PY ?= python3
 COMP := ieee-fraud-detection
 RAW := data/raw
 
-.PHONY: data prep fixture prep-fixture train ablations calibrate evaluate package m2 seeds seed-report notebook-check test \
+.PHONY: help data prep fixture prep-fixture train ablations calibrate evaluate package m2 seeds seed-report notebook-check test \
 	fixture-model up down smoke replay drift drift-demo challenger shadow shadow-demo trigger retrain-cycle snapshot latency showcase
 
-## Download the labelled IEEE-CIS train files with YOUR Kaggle credentials.
+## Show this list (default target: a bare `make` never starts a download)
+help:
+	@awk '/^## /{c=substr($$0,4); next} /^[a-zA-Z0-9_-]+:/{split($$1,a,":"); printf "  %-15s %s\n", a[1], c; c=""; next} {c=""}' $(MAKEFILE_LIST)
+
 ## Accept the competition rules on Kaggle first. Data is never committed.
+## Download the IEEE-CIS train files with your own Kaggle credentials
 data:
 	mkdir -p $(RAW)
 	kaggle competitions download -c $(COMP) -f train_transaction.csv -p $(RAW)
@@ -14,6 +18,7 @@ data:
 	cd $(RAW) && for f in *.zip; do [ -e "$$f" ] && unzip -o "$$f" && rm "$$f"; done; true
 	ls -l $(RAW)
 
+## Features + time-ordered split -> data/processed (gitignored)
 prep:
 	$(PY) -m training.prep --raw $(RAW) --out data/processed
 
@@ -21,6 +26,7 @@ prep:
 train:
 	$(PY) -m training.train --out artifacts/champion
 
+## LightGBM without identity / without velocity features (for the ablation table)
 ablations:
 	$(PY) -m training.train --drop-identity --skip-lr --out artifacts/ablations/no_identity
 	$(PY) -m training.train --drop-velocity --skip-lr --out artifacts/ablations/no_velocity
@@ -29,6 +35,7 @@ ablations:
 calibrate:
 	$(PY) -m training.calibrate --model-dir artifacts/champion
 
+## Final metrics on the test window -> reports/results.md + reliability diagram
 evaluate:
 	$(PY) -m training.evaluate
 
@@ -38,6 +45,7 @@ package:
 
 ## Seed variance: 2 extra seeds per config (seed 42 = champion + ablations). LightGBM only, ~30-40 min.
 SEEDS := 7 123
+## Seed variance runs (seeds 7 and 123; 42 is the champion)
 seeds:
 	for s in $(SEEDS); do \
 	  $(PY) -m training.train --skip-lr --seed $$s --out artifacts/seeds/full_s$$s && \
@@ -45,6 +53,7 @@ seeds:
 	  $(PY) -m training.train --skip-lr --seed $$s --drop-velocity --out artifacts/seeds/no_velocity_s$$s || exit 1; \
 	done
 
+## Seed variance table -> reports/seeds.md
 seed-report:
 	$(PY) -m training.seed_report --include full:42:artifacts/champion \
 	  no_identity:42:artifacts/ablations/no_identity no_velocity:42:artifacts/ablations/no_velocity
@@ -56,12 +65,15 @@ notebook-check:
 ## Whole training run, in order
 m2: train ablations calibrate evaluate package
 
+## Regenerate the synthetic CI fixture (not IEEE-CIS data)
 fixture:
 	$(PY) -m fixtures.make_fixture
 
+## Prep the synthetic fixture -> data/processed-fixture
 prep-fixture: fixture
 	$(PY) -m training.prep --raw fixtures/ieee_like --out data/processed-fixture
 
+## Unit, contract, idempotency, crash and parity tests (no Docker, no real data)
 test:
 	$(PY) -m pytest -q
 
@@ -73,6 +85,7 @@ fixture-model:
 up:
 	docker compose up -d --build
 
+## Stop the compose stack
 down:
 	docker compose down
 

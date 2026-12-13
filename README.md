@@ -1,7 +1,7 @@
 # Tripwire
 
 **Real-time fraud risk scoring on an exactly-once payment event pipeline, with the full MLOps loop around the model:
-drift monitoring, shadow deployment, a pre-registered promotion test and a retraining trigger.**
+drift monitoring, shadow deployment, a promotion test with criteria fixed in advance, and a retraining trigger.**
 
 [![CI](https://github.com/morningstar0521/tripwire/actions/workflows/ci.yml/badge.svg)](https://github.com/morningstar0521/tripwire/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%20%7C%203.13-blue)
@@ -78,6 +78,10 @@ flowchart LR
 | Recall @ 1% FPR (seed 42) | 0.0% | 50.3% |
 | Brier, raw -> calibrated (Platt, fit on the cal window) | | 0.0264 -> 0.0232 |
 
+The PR-AUC row is the mean +/- std over 3 seeds (7, 42, 123). The other rows come from the seed-42 run, which also
+produced the calibrator and the review threshold; ablations are compared seed for seed.
+Reliability diagram (raw vs calibrated): [`reports/reliability_test.png`](reports/reliability_test.png).
+
 - **Identity features add 0.021 PR-AUC** (3 seeds, ranges do not overlap). **Velocity features show no measurable
   lift** (+0.001, inside seed noise); they stay because the online path, parity tests and drift monitoring use them.
 - **Why the baseline collapses:** one high-volume account in the test window has velocity values far outside
@@ -99,6 +103,10 @@ Full tables: [`reports/results.md`](reports/results.md), [`reports/seeds.md`](re
 | **Shadow: retrained challenger** (20,000 events, 745 fraud) | +0.022 [+0.007, +0.037], McNemar p = 1e-13 -> **promoted** |
 | **Recall rule** on matured labels | 0.670 vs 0.755 on val (-11.3%) -> `recall_review` logged |
 | **Feature parity on real data** | PSI from the live online path equals offline PSI to 4 decimals |
+
+The two retrain numbers differ because they measure different rows: +0.044 PR-AUC is offline on the full test
+window (44,290 rows); +0.022 is the shadow comparison on its first 20,000 replayed events, where both models
+scored the same events. The promotion decision comes from the shadow test.
 
 The natural run did not drift enough to trigger anything, so the trigger demo uses a clearly labelled injected
 shift instead of claiming drift that is not there. The recall drop is partly built into the baseline (val also
@@ -129,7 +137,7 @@ does **not** sustain 50 events/s yet: the queue grows and end-to-end time climbs
   library versions differ from the serving image (the calibrator is a pickle).
 - **Leakage controls:** time-ordered split only, features built on full history using strictly earlier events,
   calibration on its own window, test window never used for any choice.
-- **Pre-registered promotion test** (bootstrap CI + McNemar + latency budget) with every decision written to
+- **Promotion test with criteria fixed in advance** (bootstrap CI + McNemar + latency budget) with every decision written to
   `decisions_log`, including rejections.
 - **CI on every push:** tests on pandas 2 and pandas 3, then the full Docker stack: crash recovery, a 1,000-row
   replay checked against the upstream ledger, idempotent re-run, drift, shadow, recall rule and dashboard snapshot.

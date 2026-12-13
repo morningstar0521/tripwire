@@ -1,11 +1,11 @@
-"""Replay-based shadow evaluation and the pre-registered promotion test.
+"""Replay-based shadow evaluation and the promotion test (criteria fixed in advance).
 
 Champion (group "fraud") and challenger (group "fraud-shadow") score the same events; the
 challenger's decisions never feed the review queue. Metrics on all paired events: decision
 disagreement rate, challenger-vs-champion score PSI, p95 inference_ms. Metrics needing labels use
 only matured labels (labels.matured_at <= now()).
 
-Promotion test (fixed before any result was seen). Promote only if all three hold:
+Promotion test (criteria fixed in the design spec before any shadow run). Promote only if all three hold:
   1. bootstrap 95% CI of (challenger PR-AUC - champion PR-AUC), 1,000 paired resamples, is above 0
   2. McNemar on paired review-decision correctness gives p < 0.05 AND the challenger is the better
      side (a significantly worse challenger must never pass)
