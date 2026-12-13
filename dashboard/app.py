@@ -17,6 +17,7 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 import panels  # noqa: E402
+from compat import stretch  # noqa: E402
 import snapshot  # noqa: E402
 
 ROLE_COLORS = alt.Scale(domain=["champion", "challenger"], range=["#257de0", "#f47230"])
@@ -56,7 +57,10 @@ def header(h: dict) -> None:
     c3.metric("Max group lag (undelivered)", f"{max(v or 0 for v in lag.values()):,}" if lag else "n/a")
     if lag:
         c3.caption(", ".join(f"{g}: {v}" for g, v in lag.items()))
-    c4.metric("Champion version", h.get("champion_version") or "none yet")
+    version = h.get("champion_version")
+    c4.metric("Champion model", version.rsplit("-", 1)[0] if version else "none yet")
+    if version:
+        c4.caption(f"version {version}")
 
 
 def score_panel(hist: pd.DataFrame, progress: pd.DataFrame) -> None:
@@ -65,23 +69,22 @@ def score_panel(hist: pd.DataFrame, progress: pd.DataFrame) -> None:
         st.info("No scores yet.")
         return
     left, right = st.columns(2)
+    # fraud is rare, so most scores sit in the lowest bin: a log y-axis keeps the tail (where reviews happen) visible
     hist = hist.assign(bin_mid=(hist["bin_low"] + hist["bin_high"]) / 2)
-    left.altair_chart(
-        alt.Chart(hist).mark_line(strokeWidth=2, point=alt.OverlayMarkDef(size=40)).encode(
+    hist = hist[hist["share"] > 0]
+    stretch(left.altair_chart, alt.Chart(hist).mark_line(strokeWidth=2, point=alt.OverlayMarkDef(size=40)).encode(
             x=alt.X("bin_mid:Q", title="calibrated score (20 bins)"),
-            y=alt.Y("share:Q", title="share of scored events", axis=alt.Axis(format="%")),
+            y=alt.Y("share:Q", title="share of scored events (log scale)", scale=alt.Scale(type="log"),
+                    axis=alt.Axis(format="%")),
             color=alt.Color("role:N", scale=ROLE_COLORS, title=None),
             tooltip=["role", alt.Tooltip("bin_low:Q", format=".2f"), alt.Tooltip("bin_high:Q", format=".2f"),
-                     "count:Q", alt.Tooltip("share:Q", format=".1%")]),
-        width="stretch")
-    right.altair_chart(
-        alt.Chart(progress).mark_line(strokeWidth=2).encode(
+                     "count:Q", alt.Tooltip("share:Q", format=".1%")]))
+    stretch(right.altair_chart, alt.Chart(progress).mark_line(strokeWidth=2).encode(
             x=alt.X("bucket:Q", scale=alt.Scale(domain=[1, 20]), axis=alt.Axis(format="d", tickMinStep=1), title="replay progress (20 equal buckets of scored events)"),
             y=alt.Y("p90:Q", title="90th percentile score"),
             color=alt.Color("role:N", scale=ROLE_COLORS, title=None),
             tooltip=["role", "bucket", alt.Tooltip("p50:Q", format=".3f"), alt.Tooltip("p90:Q", format=".3f"),
-                     "count:Q"]),
-        width="stretch")
+                     "count:Q"]))
 
 
 def psi_panel(latest: pd.DataFrame, history: pd.DataFrame, decisions: pd.DataFrame) -> None:
@@ -97,7 +100,7 @@ def psi_panel(latest: pd.DataFrame, history: pd.DataFrame, decisions: pd.DataFra
             tooltip=["feature", alt.Tooltip("psi:Q", format=".4f"), "band"])
         rules = alt.Chart(refs).mark_rule(strokeDash=[4, 4], color=REF_GRAY, strokeWidth=1.5).encode(
             x="psi:Q", tooltip=["label"])
-        st.altair_chart(alt.layer(bars, rules).properties(height=28 * len(features) + 30), width="stretch")
+        stretch(st.altair_chart, alt.layer(bars, rules).properties(height=28 * len(features) + 30))
         st.caption("Dashed lines: 0.10 = monitor more often, 0.20 = retrain review. Bars left of 0.10 "
                    "are normal.")
         score_row = latest[latest["feature"] == "score_cal"]
@@ -113,12 +116,12 @@ def psi_panel(latest: pd.DataFrame, history: pd.DataFrame, decisions: pd.DataFra
         if not fired.empty:
             layers.append(alt.Chart(fired).mark_rule(color="#404040", strokeWidth=2).encode(
                 x="created_at:T", tooltip=["rule", "summary"]))
-        st.altair_chart(alt.layer(*layers), width="stretch")
+        stretch(st.altair_chart, alt.layer(*layers))
         st.caption("Highest feature PSI per drift run. Dashed line: 0.20. Solid vertical line: a psi_review "
                    "rule fired (hover for details).")
     if not decisions.empty:
         st.markdown("**Rule firings** (decisions_log)")
-        st.dataframe(decisions, hide_index=True, width="stretch")
+        stretch(st.dataframe, decisions, hide_index=True)
 
 
 def disagreement_panel(d: pd.DataFrame) -> None:
@@ -129,12 +132,10 @@ def disagreement_panel(d: pd.DataFrame) -> None:
     total, differ = int(d["paired"].sum()), int(d["disagreements"].sum())
     st.caption(f"{differ:,} of {total:,} paired events got different decisions ({differ / total:.1%}). "
                "Replay-based shadow on historical data; challenger decisions never feed the review queue.")
-    st.altair_chart(
-        alt.Chart(d).mark_line(strokeWidth=2, point=True, color="#f47230").encode(
+    stretch(st.altair_chart, alt.Chart(d).mark_line(strokeWidth=2, point=True, color="#f47230").encode(
             x=alt.X("bucket:Q", scale=alt.Scale(domain=[1, 20]), axis=alt.Axis(format="d", tickMinStep=1), title="replay progress (20 equal buckets of paired events)"),
             y=alt.Y("rate:Q", title="decision disagreement rate", axis=alt.Axis(format="%")),
-            tooltip=["bucket", "paired", "disagreements", alt.Tooltip("rate:Q", format=".1%")]),
-        width="stretch")
+            tooltip=["bucket", "paired", "disagreements", alt.Tooltip("rate:Q", format=".1%")]))
 
 
 st.set_page_config(page_title="Tripwire", layout="wide")

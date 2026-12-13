@@ -118,3 +118,25 @@ def test_snapshot_path_resolution(tmp_path):
     default.write_text("{}")
     assert snapshot.resolve_path({}, default) == str(default)              # hosted copy: no DB configured
     assert snapshot.resolve_path({"DATABASE_URL": "postgres://x"}, default) is None   # a DB wins over the file
+
+
+def test_stretch_falls_back_for_older_streamlit():
+    from dashboard import compat
+
+    calls = []
+
+    def new_api(chart, width=None):
+        calls.append(("new", width))
+
+    def old_api(chart, use_container_width=False):
+        calls.append(("old", use_container_width))
+
+    def int_width_api(chart, width=0, use_container_width=False):  # old st.dataframe: width in pixels
+        if not isinstance(width, int):
+            raise TypeError("'str' object cannot be interpreted as an integer")
+        calls.append(("int", use_container_width))
+
+    compat.stretch(new_api, "chart")
+    compat.stretch(old_api, "chart")
+    compat.stretch(int_width_api, "chart")
+    assert calls == [("new", "stretch"), ("old", True), ("int", True)]
