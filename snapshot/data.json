@@ -1,0 +1,828 @@
+{
+ "generated_at": "2026-12-13T16:37:11+00:00",
+ "label": "Snapshot of a local run on 2026-12-13. Synthetic replay of IEEE-CIS historical data.",
+ "header": {
+  "schema_ready": true,
+  "events_scored": 20000,
+  "score_failures": 0,
+  "champion_version": "champion-80a5ec7821f1",
+  "group_lag": {
+   "fraud": 0,
+   "fraud-shadow": 0
+  }
+ },
+ "score_hist": [
+  {
+   "role": "champion",
+   "bin_low": 0.0,
+   "bin_high": 0.05,
+   "count": 18252,
+   "share": 0.9126
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.05,
+   "bin_high": 0.1,
+   "count": 824,
+   "share": 0.0412
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.1,
+   "bin_high": 0.15,
+   "count": 231,
+   "share": 0.01155
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.15,
+   "bin_high": 0.2,
+   "count": 130,
+   "share": 0.0065
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.2,
+   "bin_high": 0.25,
+   "count": 87,
+   "share": 0.00435
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.25,
+   "bin_high": 0.3,
+   "count": 54,
+   "share": 0.0027
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.3,
+   "bin_high": 0.35,
+   "count": 42,
+   "share": 0.0021
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.35,
+   "bin_high": 0.4,
+   "count": 34,
+   "share": 0.0017
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.4,
+   "bin_high": 0.45,
+   "count": 32,
+   "share": 0.0016
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.45,
+   "bin_high": 0.5,
+   "count": 24,
+   "share": 0.0012
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.5,
+   "bin_high": 0.55,
+   "count": 17,
+   "share": 0.00085
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.55,
+   "bin_high": 0.6,
+   "count": 13,
+   "share": 0.00065
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.6,
+   "bin_high": 0.65,
+   "count": 16,
+   "share": 0.0008
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.65,
+   "bin_high": 0.7,
+   "count": 19,
+   "share": 0.00095
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.7,
+   "bin_high": 0.75,
+   "count": 19,
+   "share": 0.00095
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.75,
+   "bin_high": 0.8,
+   "count": 19,
+   "share": 0.00095
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.8,
+   "bin_high": 0.85,
+   "count": 20,
+   "share": 0.001
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.85,
+   "bin_high": 0.9,
+   "count": 20,
+   "share": 0.001
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.9,
+   "bin_high": 0.95,
+   "count": 34,
+   "share": 0.0017
+  },
+  {
+   "role": "champion",
+   "bin_low": 0.95,
+   "bin_high": 1.0,
+   "count": 113,
+   "share": 0.00565
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.0,
+   "bin_high": 0.05,
+   "count": 18153,
+   "share": 0.90765
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.05,
+   "bin_high": 0.1,
+   "count": 931,
+   "share": 0.04655
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.1,
+   "bin_high": 0.15,
+   "count": 212,
+   "share": 0.0106
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.15,
+   "bin_high": 0.2,
+   "count": 0,
+   "share": 0.0
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.2,
+   "bin_high": 0.25,
+   "count": 201,
+   "share": 0.01005
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.25,
+   "bin_high": 0.3,
+   "count": 14,
+   "share": 0.0007
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.3,
+   "bin_high": 0.35,
+   "count": 31,
+   "share": 0.00155
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.35,
+   "bin_high": 0.4,
+   "count": 62,
+   "share": 0.0031
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.4,
+   "bin_high": 0.45,
+   "count": 0,
+   "share": 0.0
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.45,
+   "bin_high": 0.5,
+   "count": 1,
+   "share": 5e-05
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.5,
+   "bin_high": 0.55,
+   "count": 76,
+   "share": 0.0038
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.55,
+   "bin_high": 0.6,
+   "count": 18,
+   "share": 0.0009
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.6,
+   "bin_high": 0.65,
+   "count": 13,
+   "share": 0.00065
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.65,
+   "bin_high": 0.7,
+   "count": 15,
+   "share": 0.00075
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.7,
+   "bin_high": 0.75,
+   "count": 1,
+   "share": 5e-05
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.75,
+   "bin_high": 0.8,
+   "count": 194,
+   "share": 0.0097
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.8,
+   "bin_high": 0.85,
+   "count": 33,
+   "share": 0.00165
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.85,
+   "bin_high": 0.9,
+   "count": 2,
+   "share": 0.0001
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.9,
+   "bin_high": 0.95,
+   "count": 0,
+   "share": 0.0
+  },
+  {
+   "role": "challenger",
+   "bin_low": 0.95,
+   "bin_high": 1.0,
+   "count": 43,
+   "share": 0.00215
+  }
+ ],
+ "score_progress": [
+  {
+   "role": "champion",
+   "bucket": 1,
+   "p50": 0.0069004661,
+   "p90": 0.0399934472,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 2,
+   "p50": 0.005825917,
+   "p90": 0.0439752181,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 3,
+   "p50": 0.0071076388,
+   "p90": 0.0433404914,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 4,
+   "p50": 0.0070154373,
+   "p90": 0.0450896519,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 5,
+   "p50": 0.0066019947,
+   "p90": 0.0428708619,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 6,
+   "p50": 0.007292805,
+   "p90": 0.0516474441,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 7,
+   "p50": 0.0072419808,
+   "p90": 0.048447757,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 8,
+   "p50": 0.0075763978,
+   "p90": 0.0460152676,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 9,
+   "p50": 0.0075762739,
+   "p90": 0.0441025,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 10,
+   "p50": 0.0069409536,
+   "p90": 0.0449808872,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 11,
+   "p50": 0.0072392148,
+   "p90": 0.0418759188,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 12,
+   "p50": 0.0074831513,
+   "p90": 0.0375946463,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 13,
+   "p50": 0.0064413048,
+   "p90": 0.0538558304,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 14,
+   "p50": 0.0054668465,
+   "p90": 0.0273100331,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 15,
+   "p50": 0.0054668465,
+   "p90": 0.0376845207,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 16,
+   "p50": 0.0054668465,
+   "p90": 0.0311803737,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 17,
+   "p50": 0.0054668465,
+   "p90": 0.0246397424,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 18,
+   "p50": 0.0073176329,
+   "p90": 0.0547347062,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 19,
+   "p50": 0.0066008779,
+   "p90": 0.0500183317,
+   "count": 1000
+  },
+  {
+   "role": "champion",
+   "bucket": 20,
+   "p50": 0.0069561582,
+   "p90": 0.076422376,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 1,
+   "p50": 0.0048746518,
+   "p90": 0.0291970803,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 2,
+   "p50": 0.004601227,
+   "p90": 0.0533175355,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 3,
+   "p50": 0.0048746518,
+   "p90": 0.0488505747,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 4,
+   "p50": 0.0048746518,
+   "p90": 0.0488505747,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 5,
+   "p50": 0.0048746518,
+   "p90": 0.0488505747,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 6,
+   "p50": 0.0048746518,
+   "p90": 0.0533175355,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 7,
+   "p50": 0.0048746518,
+   "p90": 0.0533175355,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 8,
+   "p50": 0.0048746518,
+   "p90": 0.0533175355,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 9,
+   "p50": 0.0048746518,
+   "p90": 0.0488505747,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 10,
+   "p50": 0.0048746518,
+   "p90": 0.0533175355,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 11,
+   "p50": 0.0048746518,
+   "p90": 0.0488505747,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 12,
+   "p50": 0.0048746518,
+   "p90": 0.0317460317,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 13,
+   "p50": 0.004601227,
+   "p90": 0.0533175355,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 14,
+   "p50": 0.0029742234,
+   "p90": 0.0291970803,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 15,
+   "p50": 0.0029742234,
+   "p90": 0.0291970803,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 16,
+   "p50": 0.0029742234,
+   "p90": 0.0291970803,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 17,
+   "p50": 0.0039893617,
+   "p90": 0.0291970803,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 18,
+   "p50": 0.0048746518,
+   "p90": 0.0533175355,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 19,
+   "p50": 0.0048746518,
+   "p90": 0.0488505747,
+   "count": 1000
+  },
+  {
+   "role": "challenger",
+   "bucket": 20,
+   "p50": 0.004601227,
+   "p90": 0.0536195848,
+   "count": 1000
+  }
+ ],
+ "disagreement": [
+  {
+   "bucket": 1,
+   "paired": 1000,
+   "disagreements": 46,
+   "rate": 0.046
+  },
+  {
+   "bucket": 2,
+   "paired": 1000,
+   "disagreements": 38,
+   "rate": 0.038
+  },
+  {
+   "bucket": 3,
+   "paired": 1000,
+   "disagreements": 56,
+   "rate": 0.056
+  },
+  {
+   "bucket": 4,
+   "paired": 1000,
+   "disagreements": 46,
+   "rate": 0.046
+  },
+  {
+   "bucket": 5,
+   "paired": 1000,
+   "disagreements": 44,
+   "rate": 0.044
+  },
+  {
+   "bucket": 6,
+   "paired": 1000,
+   "disagreements": 64,
+   "rate": 0.064
+  },
+  {
+   "bucket": 7,
+   "paired": 1000,
+   "disagreements": 49,
+   "rate": 0.049
+  },
+  {
+   "bucket": 8,
+   "paired": 1000,
+   "disagreements": 47,
+   "rate": 0.047
+  },
+  {
+   "bucket": 9,
+   "paired": 1000,
+   "disagreements": 55,
+   "rate": 0.055
+  },
+  {
+   "bucket": 10,
+   "paired": 1000,
+   "disagreements": 44,
+   "rate": 0.044
+  },
+  {
+   "bucket": 11,
+   "paired": 1000,
+   "disagreements": 42,
+   "rate": 0.042
+  },
+  {
+   "bucket": 12,
+   "paired": 1000,
+   "disagreements": 33,
+   "rate": 0.033
+  },
+  {
+   "bucket": 13,
+   "paired": 1000,
+   "disagreements": 35,
+   "rate": 0.035
+  },
+  {
+   "bucket": 14,
+   "paired": 1000,
+   "disagreements": 26,
+   "rate": 0.026
+  },
+  {
+   "bucket": 15,
+   "paired": 1000,
+   "disagreements": 21,
+   "rate": 0.021
+  },
+  {
+   "bucket": 16,
+   "paired": 1000,
+   "disagreements": 33,
+   "rate": 0.033
+  },
+  {
+   "bucket": 17,
+   "paired": 1000,
+   "disagreements": 37,
+   "rate": 0.037
+  },
+  {
+   "bucket": 18,
+   "paired": 1000,
+   "disagreements": 59,
+   "rate": 0.059
+  },
+  {
+   "bucket": 19,
+   "paired": 1000,
+   "disagreements": 34,
+   "rate": 0.034
+  },
+  {
+   "bucket": 20,
+   "paired": 1000,
+   "disagreements": 50,
+   "rate": 0.05
+  }
+ ],
+ "psi_latest": [
+  {
+   "feature": "D15",
+   "psi": 0.0737232316,
+   "band": "normal",
+   "window_end": "2026-12-13T16:37:01.867427+00:00"
+  },
+  {
+   "feature": "vel_cnt_1h",
+   "psi": 0.0433304449,
+   "band": "normal",
+   "window_end": "2026-12-13T16:37:01.867427+00:00"
+  },
+  {
+   "feature": "DeviceInfo",
+   "psi": 0.0426599625,
+   "band": "normal",
+   "window_end": "2026-12-13T16:37:01.867427+00:00"
+  },
+  {
+   "feature": "C13",
+   "psi": 0.0382168951,
+   "band": "normal",
+   "window_end": "2026-12-13T16:37:01.867427+00:00"
+  },
+  {
+   "feature": "C1",
+   "psi": 0.0356335969,
+   "band": "normal",
+   "window_end": "2026-12-13T16:37:01.867427+00:00"
+  },
+  {
+   "feature": "C14",
+   "psi": 0.0349037145,
+   "band": "normal",
+   "window_end": "2026-12-13T16:37:01.867427+00:00"
+  },
+  {
+   "feature": "V258",
+   "psi": 0.0339190085,
+   "band": "normal",
+   "window_end": "2026-12-13T16:37:01.867427+00:00"
+  },
+  {
+   "feature": "card2",
+   "psi": 0.0246114485,
+   "band": "normal",
+   "window_end": "2026-12-13T16:37:01.867427+00:00"
+  },
+  {
+   "feature": "addr1",
+   "psi": 0.0234586998,
+   "band": "normal",
+   "window_end": "2026-12-13T16:37:01.867427+00:00"
+  },
+  {
+   "feature": "card1",
+   "psi": 0.0211007492,
+   "band": "normal",
+   "window_end": "2026-12-13T16:37:01.867427+00:00"
+  },
+  {
+   "feature": "vel_amt_1h",
+   "psi": 0.0195974053,
+   "band": "normal",
+   "window_end": "2026-12-13T16:37:01.867427+00:00"
+  },
+  {
+   "feature": "vel_cnt_7d",
+   "psi": 0.018797975,
+   "band": "normal",
+   "window_end": "2026-12-13T16:37:01.867427+00:00"
+  },
+  {
+   "feature": "TransactionAmt",
+   "psi": 0.0172847593,
+   "band": "normal",
+   "window_end": "2026-12-13T16:37:01.867427+00:00"
+  },
+  {
+   "feature": "vel_amt_7d",
+   "psi": 0.0153434307,
+   "band": "normal",
+   "window_end": "2026-12-13T16:37:01.867427+00:00"
+  },
+  {
+   "feature": "vel_cnt_24h",
+   "psi": 0.0117724681,
+   "band": "normal",
+   "window_end": "2026-12-13T16:37:01.867427+00:00"
+  },
+  {
+   "feature": "vel_amt_24h",
+   "psi": 0.0076104343,
+   "band": "normal",
+   "window_end": "2026-12-13T16:37:01.867427+00:00"
+  },
+  {
+   "feature": "score_cal",
+   "psi": 0.0046816643,
+   "band": "normal",
+   "window_end": "2026-12-13T16:37:01.867427+00:00"
+  }
+ ],
+ "psi_history": [
+  {
+   "window_end": "2026-12-13T16:37:01.867427+00:00",
+   "feature": "D15",
+   "psi": 0.0737232316
+  }
+ ],
+ "decisions": [
+  {
+   "created_at": "2026-12-13T16:37:09.333264+00:00",
+   "rule": "promotion_test",
+   "summary": "promote (challenger retrained-4bb28ecc3a60)"
+  },
+  {
+   "created_at": "2026-12-13T16:37:09.334361+00:00",
+   "rule": "promote",
+   "summary": "champion-80a5ec7821f1 -> retrained-4bb28ecc3a60"
+  },
+  {
+   "created_at": "2026-12-13T16:37:10.021258+00:00",
+   "rule": "recall_review",
+   "summary": "recall 0.670 vs val 0.755 (-11.3%)"
+  }
+ ]
+}
