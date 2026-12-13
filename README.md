@@ -1,75 +1,182 @@
-# Tripwire - Real-Time Fraud Risk Scoring on a Payment Event Pipeline
+# Tripwire
+
+**Real-time fraud risk scoring on an exactly-once payment event pipeline, with the full MLOps loop around the model:
+drift monitoring, shadow deployment, a pre-registered promotion test and a retraining trigger.**
 
 [![CI](https://github.com/morningstar0521/tripwire/actions/workflows/ci.yml/badge.svg)](https://github.com/morningstar0521/tripwire/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.11%20%7C%203.13-blue)
+![LightGBM](https://img.shields.io/badge/model-LightGBM-success)
+![Stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Redis%20Streams%20%C2%B7%20Postgres%20%C2%B7%20Docker-informational)
 
-Scores captured payments as they flow through
-[my Idempotent Event Processor](https://github.com/morningstar0521/Idempotent-Event-Processor),
-as an independent subscriber to its opt-in fan-out stream, and sends risky ones to a review queue.
+Tripwire subscribes to the fan-out stream of my
+[Idempotent Event Processor](https://github.com/morningstar0521/Idempotent-Event-Processor), scores every captured
+payment with a calibrated LightGBM model, and routes risky ones to a review queue. It is built to answer the
+questions a production ML system has to answer, with measured evidence for each:
 
-> **Scope:** synthetic replay of IEEE-CIS historical transactions. Amounts are IEEE-CIS values
-> relabelled as INR to fit the upstream schema; they are not real money. No real users, not in production.
-> All latency is local (Docker Compose).
+| Question | How Tripwire answers it | Evidence |
+|---|---|---|
+| Is the model actually good? | Time-ordered split, LR baseline, ablations, 3 seeds, calibration | PR-AUC **0.586 +/- 0.002** vs 0.167 for logistic regression |
+| Do training and serving compute the same features? | One shared feature package + parity tests | online == offline within 1e-9 (features) and 1e-12 (scores) |
+| What happens under duplicates and crashes? | `UNIQUE (event_id, model_version)` + `ON CONFLICT DO NOTHING` before `XACK`, `XAUTOCLAIM` retries | scorer killed between INSERT and ACK -> still exactly one row |
+| How do we know when the model goes stale? | PSI drift on 16 features + recall on matured labels | rules fire and are logged with their inputs |
+| When is a new model allowed to replace the old one? | Shadow scoring + a promotion test fixed in advance | one challenger rejected, one promoted, both on 5,000+ replayed events |
 
-## What works today
-- **Replay through the real pipeline:** each row is posted to the Event Processor (`POST /v1/events`,
-  `Idempotency-Key: ieee-{TransactionID}`), so upstream idempotency, outbox and ledger are exercised.
-- **Streaming scorer:** reads `events:fanout` as consumer group `fraud`, looks each event up via the
-  upstream API, builds features, scores with calibrated LightGBM, and applies a cost-based review threshold.
-- **Exactly one score per event and model version:** `UNIQUE (event_id, model_version)` +
-  `ON CONFLICT DO NOTHING` before `XACK`; failed messages are retried via `XAUTOCLAIM` and land in
-  `score_failures` after N attempts (no silent drops).
-- **One feature implementation** (`tripwire_features/`) for training and serving. Tests check that online
-  (Redis) features equal the offline ones within 1e-9 and online scores equal batch scores within 1e-12.
-- **Safe startup:** the scorer refuses to start if any model file fails its SHA-256 manifest or the
-  training library versions differ from the serving image.
-- **End-to-end smoke test** (`make smoke`): kills a scorer between INSERT and ACK and checks recovery gives
-  one row per event; replays 1,000 rows and checks 1,000 score rows, 1,000 upstream ledger entries and
-  1,000 labels; a second replay is all duplicates and changes nothing; every replayed transaction is scored.
+> **Honest scope:** synthetic replay of IEEE-CIS historical transactions (Kaggle). No real users, not in production.
+> Amounts are IEEE-CIS values relabelled as INR to fit the upstream schema. All latency is local Docker Compose on
+> an Apple M1 Pro. Costs behind the review threshold are illustrative assumptions.
 
-CI runs all tests on pandas 2 and 3, then the full Docker smoke test, on every push.
+---
 
-Planned: PSI drift monitoring, champion-challenger shadow scoring, a numeric retraining trigger
-and dashboard panels.
+## Architecture
 
-## Offline results (test window = latest 7.5% by TransactionDT, 44,290 rows, fraud 3.91%)
+```mermaid
+flowchart LR
+    R["Replayer<br/>(IEEE-CIS rows)"] -->|"1. raw features + history"| FS[("Redis db 1<br/>feature store")]
+    R -->|"2. POST /v1/events<br/>Idempotency-Key"| API
+
+    subgraph EP["Idempotent Event Processor v1.1 (pinned image)"]
+        API["ep-api"] --> PG1[("Postgres<br/>events + outbox")]
+        PG1 --> RELAY["ep-relay"]
+        RELAY -->|"same MULTI"| S1["events:stream"] --> W["ep-worker<br/>(ledger)"]
+        RELAY --> S2["events:fanout"]
+    end
+
+    S2 -->|"group fraud"| SC["Scorer<br/>(champion)"]
+    S2 -->|"group fraud-shadow"| SH["Shadow scorer<br/>(challenger)"]
+    SC -->|"GET /v1/events/{id}"| API
+    SC --> FS
+    SH --> FS
+    SC --> PG2[("Postgres tripwire<br/>scores, labels,<br/>drift_reports, decisions_log")]
+    SH --> PG2
+    PG2 --> MON["Drift job . Shadow test<br/>. Recall rule"]
+    MON --> PG2
+    PG2 --> D["Streamlit dashboard<br/>(live or snapshot)"]
+```
+
+- **No fork, no copied code.** Tripwire runs the upstream processor from a versioned image
+  (`ghcr.io/morningstar0521/idempotent-event-processor:v1.1`). v1.1 added one generic, opt-in feature: a fan-out
+  stream for downstream subscribers. Upstream has no knowledge of Tripwire.
+- **Why a separate stream:** upstream workers `XACK` + `XDEL` the main stream, and its invariants require that stream
+  to drain to zero, so a second consumer group there is impossible. `events:fanout` is written in the same `MULTI`.
+- **Why a feature store:** the upstream payload schema is strict (merchant, amount, currency, payment id), so the
+  replayer writes the raw IEEE-CIS row to Redis *before* posting the event. The scorer looks the event up through the
+  public API, maps it to its transaction, and builds features with the same code used in training.
+
+## Results
+
+### Offline model (test window = latest 7.5% by TransactionDT, 44,290 rows, fraud 3.91%)
 
 | Metric | Logistic regression | LightGBM |
 |---|---|---|
-| PR-AUC | 0.167 | 0.586 +/- 0.002 (3 seeds) |
+| PR-AUC | 0.167 | **0.586 +/- 0.002** (3 seeds) |
 | ROC-AUC (seed 42) | 0.819 | 0.906 |
 | Recall @ 1% FPR (seed 42) | 0.0% | 50.3% |
 | Brier, raw -> calibrated (Platt, fit on the cal window) | | 0.0264 -> 0.0232 |
 
-- Identity features add 0.021 PR-AUC (3 seeds, ranges do not overlap).
-- Velocity features show no measurable lift (+0.001, inside seed noise). They stay in the model because
-  the online path, the parity tests and drift monitoring use them.
-- Logistic regression collapses on one high-volume account whose velocity values exceed anything seen in
-  training (recall @ 1% FPR 0.0% -> 30.6% without those 955 rows); LightGBM is unaffected.
+- **Identity features add 0.021 PR-AUC** (3 seeds, ranges do not overlap). **Velocity features show no measurable
+  lift** (+0.001, inside seed noise); they stay because the online path, parity tests and drift monitoring use them.
+- **Why the baseline collapses:** one high-volume account in the test window has velocity values far outside
+  anything seen in training. Logistic regression extrapolates linearly and ranks all 955 of its rows (0 fraud) at
+  the top; without them its recall @ 1% FPR goes from 0.0% to 30.6%. LightGBM is unaffected.
+- **Cost-based review threshold** (review if `p * amount * C_fn > (1 - p) * C_review`, illustrative costs):
+  precision 21.6%, recall 70.0%, review rate 12.7%, 86.8% of fraud amount caught.
 
 Full tables: [`reports/results.md`](reports/results.md), [`reports/seeds.md`](reports/seeds.md).
-The cost threshold uses illustrative costs, not real business numbers.
+
+### MLOps loop (replayed through the live pipeline)
+
+| What | Result |
+|---|---|
+| **Natural drift**, first 5,000 test rows | highest PSI 0.141 (D15): no feature crosses 0.20, no rule fires |
+| **Injected drift** (every amount x1.2, labelled `injected` in the database) | TransactionAmt PSI 0.308 -> `psi_review` logged |
+| **Shadow: challenger without identity features** (5,000 events) | PR-AUC diff -0.056, 95% CI [-0.084, -0.028] -> **rejected** |
+| **Retrain on a window shifted forward** (offline, full test window) | PR-AUC 0.5885 -> 0.6323, recall @ 1% FPR 50.3% -> 53.3% |
+| **Shadow: retrained challenger** (20,000 events, 745 fraud) | +0.022 [+0.007, +0.037], McNemar p = 1e-13 -> **promoted** |
+| **Recall rule** on matured labels | 0.670 vs 0.755 on val (-11.3%) -> `recall_review` logged |
+| **Feature parity on real data** | PSI from the live online path equals offline PSI to 4 decimals |
+
+The natural run did not drift enough to trigger anything, so the trigger demo uses a clearly labelled injected
+shift instead of claiming drift that is not there. The recall drop is partly built into the baseline (val also
+drove early stopping; the test window has more fraud). Details and caveats:
+[`reports/monitoring.md`](reports/monitoring.md), [`reports/retrain.md`](reports/retrain.md).
+
+### Latency (Apple M1 Pro, Docker Desktop, champion model)
+
+| | p50 | p95 | p99 |
+|---|---|---|---|
+| Inference (features built -> calibrated score) | 20.9 ms | 24.5 ms | 29.6 ms |
+| End to end with the small fixture model, 100 events/s | 98 ms | 112 ms | 115 ms |
+
+The pipeline adds about 0.1 s end to end. With the 4,117-tree champion scored one event at a time, the scorer
+does **not** sustain 50 events/s yet: the queue grows and end-to-end time climbs into seconds (measured in
+[`reports/monitoring.md`](reports/monitoring.md)). Scoring each stream batch in one model call is the next step.
+
+## Engineering highlights
+
+- **Exactly one score per event and model version** on an at-least-once stream: dedup key in Postgres, write before
+  ACK, `XAUTOCLAIM` for messages whose consumer died, `score_failures` after N attempts (no silent drops), and a
+  `/reconcile` check that every replayed transaction got a score.
+- **Chaos-tested:** the smoke test starts a scorer that exits right after its first INSERT and before the ACK; the
+  replacement reclaims the pending messages and the table still has exactly one row per event.
+- **Training-serving parity by construction:** one feature package (`tripwire_features/`), velocity windows
+  `[t - w, t)` that do not depend on when they are read, and parity tests on 1,000 rows in two read orders.
+- **Safe model loading:** the scorer refuses to start if any artifact fails its SHA-256 manifest or if the training
+  library versions differ from the serving image (the calibrator is a pickle).
+- **Leakage controls:** time-ordered split only, features built on full history using strictly earlier events,
+  calibration on its own window, test window never used for any choice.
+- **Pre-registered promotion test** (bootstrap CI + McNemar + latency budget) with every decision written to
+  `decisions_log`, including rejections.
+- **CI on every push:** tests on pandas 2 and pandas 3, then the full Docker stack: crash recovery, a 1,000-row
+  replay checked against the upstream ledger, idempotent re-run, drift, shadow, recall rule and dashboard snapshot.
+- **Data rules respected:** no IEEE-CIS data, per-transaction output or trained model in the repo or any image;
+  CI runs on a committed synthetic fixture.
 
 ## Run it
+
+**No data needed** (synthetic fixture model and data are baked into the images):
+
+```bash
+make smoke      # builds and starts everything, runs every check above on 1,000 synthetic rows, then cleans up
+```
+
+**With the real data** (needs Docker and a Kaggle account that accepted the IEEE-CIS competition rules):
+
 ```bash
 pip install -r requirements.txt
-make test                  # unit + integration tests (synthetic fixture, no real data)
-make smoke                 # Docker: full stack + 1,000-row replay, with a synthetic fixture model
-
-# Real data (Kaggle CLI, your credentials, after accepting the competition rules)
-make data prep m2          # writes data/ and artifacts/champion/ (both gitignored)
-# then in .env: TW_MODEL_DIR=/models/champion, TW_DATA_DIR=/data/processed, REPLAY_WINDOW=test
-make up
-make replay
+make data prep m2          # download, features + time split, train (LR, LightGBM, ablations), calibrate, evaluate, package (~20-30 min)
+make drift-demo            # natural vs injected drift on 5,000 replayed test rows
+make retrain-cycle         # shifted retrain -> offline compare -> shadow on 20,000 rows -> promotion test
+make latency               # champion latency at a steady 50 events/s
 ```
-Standalone, no Docker: `training/notebooks/01_walkthrough.ipynb`.
+
+To run the stack by hand with the real model: set `TW_MODEL_DIR=/models/champion`, `TW_DATA_DIR=/data/processed` and
+`REPLAY_WINDOW=test` in `.env`, then `make up`, `make replay`, `make drift`, and open http://localhost:8501.
+
+No Docker at all: [`training/notebooks/01_walkthrough.ipynb`](training/notebooks/01_walkthrough.ipynb) reproduces
+the offline results.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `tripwire_features/` | the one feature implementation: uid proxy, velocity windows, online Redis path |
+| `training/` | prep + time split, LR and LightGBM, calibration, cost threshold, evaluation, packaging, retrain windows |
+| `scoring-service/` | FastAPI scorer: stream consumer, idempotent writes, manifest + version checks, schema migration |
+| `replayer/` | replays rows through the Event Processor API, writes features and delayed labels |
+| `monitoring/` | PSI drift job, shadow evaluation + promotion test, recall rule |
+| `dashboard/` | Streamlit: header, score distribution, PSI, champion vs challenger; live or snapshot mode |
+| `scripts/` | smoke test and the real-data demos |
+| `reports/` | measured results (aggregates only) |
+
+**Stack:** Python, LightGBM, scikit-learn, pandas, FastAPI, Redis Streams, PostgreSQL, Streamlit, Docker Compose,
+GitHub Actions. Upstream: TypeScript/Node event processor.
 
 ## Data
-IEEE-CIS Fraud Detection (Kaggle), used under the competition's non-commercial rules. This repo contains
-no IEEE-CIS data and no model trained on it: only code, a synthetic fixture and aggregate results.
 
-## Upstream
-Pinned at `ghcr.io/morningstar0521/idempotent-event-processor:v1.1`. v1.1 added an opt-in fan-out stream
-for downstream subscribers; the processor has no knowledge of Tripwire.
+IEEE-CIS Fraud Detection (Kaggle), used under the competition's non-commercial rules. This repository contains no
+IEEE-CIS data and no model trained on it: only code, a synthetic fixture and aggregate results. Each user downloads
+the data with their own Kaggle credentials (`make data`).
 
-## Docs
+## Design docs
+
 [`ARCHITECTURE.md`](ARCHITECTURE.md) . [`CONTRACTS.md`](CONTRACTS.md) . [`MODEL_SPEC.md`](MODEL_SPEC.md)
