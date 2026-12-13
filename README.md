@@ -196,11 +196,15 @@ the offline results.
 **Stack:** Python, LightGBM, scikit-learn, pandas, FastAPI, Redis Streams, PostgreSQL, Streamlit, Docker Compose,
 GitHub Actions. Upstream: TypeScript/Node event processor.
 
-## Data
+## Data and licence
 
-IEEE-CIS Fraud Detection (Kaggle), used under the competition's non-commercial rules. This repository contains no
-IEEE-CIS data and no model trained on it: only code, a synthetic fixture and aggregate results. Each user downloads
-the data with their own Kaggle credentials (`make data`).
+- **Data:** [IEEE-CIS Fraud Detection](https://www.kaggle.com/competitions/ieee-fraud-detection) (Kaggle), used
+  under the competition's non-commercial rules. This repository contains no IEEE-CIS data and no model trained on
+  it: only code, a synthetic fixture (`fixtures/`, random values with the same column names) and aggregate results.
+  Each user downloads the data with their own Kaggle credentials (`make data`).
+- **Code:** MIT ([`LICENSE`](LICENSE)). The licence covers this code only, not the dataset.
+- **Credentials:** the passwords and API key in `docker-compose.yml` and `.env.example` are local development
+  defaults. Change them before running the stack anywhere shared.
 
 ## Design docs
 
