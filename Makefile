@@ -1,4 +1,5 @@
-PY ?= python3
+# Use the project venv when it exists, so `make` works with or without `source .venv/bin/activate`
+PY ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 COMP := ieee-fraud-detection
 RAW := data/raw
 
