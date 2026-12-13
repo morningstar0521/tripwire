@@ -25,6 +25,11 @@ questions a production ML system has to answer, with measured evidence for each:
 > Amounts are IEEE-CIS values relabelled as INR to fit the upstream schema. All latency is local Docker Compose on
 > an Apple M1 Pro. Costs behind the review threshold are illustrative assumptions.
 
+![Tripwire dashboard: champion vs challenger score distribution, PSI per feature with rule firings, decision disagreement](docs/dashboard.png)
+
+*Dashboard snapshot of a local run: 20,000 replayed test-window events scored by the champion and a retrained
+challenger. Aggregates only.*
+
 ---
 
 ## Architecture
@@ -148,6 +153,10 @@ make drift-demo            # natural vs injected drift on 5,000 replayed test ro
 make retrain-cycle         # shifted retrain -> offline compare -> shadow on 20,000 rows -> promotion test
 make latency               # champion latency at a steady 50 events/s
 ```
+
+`make showcase` runs the champion and the retrained challenger together and writes the aggregate dashboard
+snapshot (`snapshot/data.json`); preview it with `SNAPSHOT_PATH=snapshot/data.json streamlit run dashboard/app.py`
+from the project venv.
 
 To run the stack by hand with the real model: set `TW_MODEL_DIR=/models/champion`, `TW_DATA_DIR=/data/processed` and
 `REPLAY_WINDOW=test` in `.env`, then `make up`, `make replay`, `make drift`, and open http://localhost:8501.
