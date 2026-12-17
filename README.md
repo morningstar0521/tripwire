@@ -86,6 +86,9 @@ flowchart LR
 The PR-AUC row is the mean +/- std over 3 seeds (7, 42, 123). The other rows come from the seed-42 run, which also
 produced the calibrator and the review threshold; ablations are compared seed for seed.
 Reliability diagram (raw vs calibrated): [`reports/reliability_test.png`](reports/reliability_test.png).
+Calibration is not perfect on test: between predicted 0.1 and 0.7 the observed fraud rate is higher than
+predicted (about 0.36 observed at 0.25 predicted). The calibrator was fit on the cal window (fraud 3.05%) and the
+test window has more fraud (3.91%), so the likely cause is a prior shift; recalibrating on recent labels should reduce it.
 
 - **Identity features add 0.021 PR-AUC** (3 seeds, ranges do not overlap). **Velocity features show no measurable
   lift** (+0.001, inside seed noise); they stay because the online path, parity tests and drift monitoring use them.
@@ -152,6 +155,13 @@ per-event cost falls as load rises. Maximum sustainable throughput has not been 
   replay checked against the upstream ledger, idempotent re-run, drift, shadow, recall rule and dashboard snapshot.
 - **Data rules respected:** no IEEE-CIS data, per-transaction output or trained model in the repo or any image;
   CI runs on a committed synthetic fixture.
+
+### Known limitations
+
+- **Calibration drift:** scores under-predict in the 0.1-0.7 band on the test window (see Results); not recalibrated.
+- **Upstream sweeper gap:** the Event Processor's sweeper re-publishes stuck events only to `events:stream`, not to
+  the `events:fanout` stream Tripwire reads, so a swept event would never be scored. Not seen in any run;
+  `/reconcile` would report it as an unscored transaction. The fix belongs upstream (publish to both streams).
 
 ## Run it
 
