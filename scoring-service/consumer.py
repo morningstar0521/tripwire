@@ -102,6 +102,18 @@ class Scorer:
                 raise
 
     def run_once(self, block_ms: int = 1000) -> int:
+        try:
+            return self._read_and_handle(block_ms)
+        except redis.ResponseError as exc:
+            if "NOGROUP" not in str(exc):
+                raise
+            # Redis lost the stream and the group (wipe or crash). Event Processor v1.2's sweeper rebuilds the
+            # stream from Postgres, so recreate the group at id 0 and read it again; duplicates are deduped.
+            log.warning("consumer group %s missing on %s; recreating it", self.group, self.stream_name)
+            self.ensure_group()
+            return self._read_and_handle(block_ms)
+
+    def _read_and_handle(self, block_ms: int) -> int:
         claimed = self.stream.xautoclaim(self.stream_name, self.group, self.consumer_name,
                                          min_idle_time=self.claim_idle_ms, start_id="0-0", count=100)[1]
         new = self.stream.xreadgroup(self.group, self.consumer_name, {self.stream_name: ">"}, count=100,

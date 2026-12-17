@@ -233,3 +233,15 @@ def test_already_scored_events_are_skipped_in_one_query(fake_conn_cls):
     store = consumer.ScoreStore(lambda url, **kw: conn, "postgresql://fake/tripwire")
     store.existing(["e1", "e2"], "m")
     assert "event_id = ANY(%s)" in conn.sql()[0] and conn.calls[0][1] == ("m", ["e1", "e2"])
+
+
+def test_recovers_its_group_after_a_redis_wipe(env):
+    """Event Processor v1.2: the sweeper rebuilds the fan-out stream from Postgres after a Redis wipe; the
+    consumer group is gone with it, so the scorer must recreate it instead of failing with NOGROUP forever."""
+    s, r, up, store = env
+    r.delete(STREAM)                                  # the wipe takes the stream and the group
+    event_id = publish(r, up, 101)                     # sweeper re-delivery
+    for _ in range(2):
+        s.run_once(block_ms=10)
+    assert [k[0] for k in store.scores] == [event_id]
+    assert pending(r) == 0
