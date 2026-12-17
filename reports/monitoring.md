@@ -1,4 +1,4 @@
-# Tripwire: monitoring, shadow and latency results
+# Tripwire: monitoring, shadow, latency, throughput and recovery results
 
 All runs below are local Docker Compose runs on an Apple M1 Pro (Docker VM: 10 CPUs, 8 GB), replaying rows of
 the IEEE-CIS **test window** (latest 7.5% by TransactionDT) through the Idempotent Event Processor. This is a
@@ -75,4 +75,40 @@ divided by the batch size.
 - Single-thread prediction is slower in both modes, so the default stays.
 - With the small synthetic fixture model the same stack runs at p50 84 ms / p95 124 ms end to end at 100 events/s
   (`make smoke`, 13 Dec), which is roughly the pipeline's own overhead.
-- Not measured yet: the maximum sustainable throughput.
+
+## 5. Maximum sustained throughput
+
+`make throughput`, 17 Dec, same machine. Champion only, real test-window rows, a fresh stack for each target rate.
+in/s = replayed rows / time between the first and last accepted POST; out/s = rows / time between the first and
+last score row; e2e = median end-to-end ms of the first and the last 10% of events (a growing backlog shows up as a
+much higher last value). Single run per step.
+
+| Target | Rows | in/s | out/s | Median e2e, first / last 10% | Failures |
+|---|---|---|---|---|---|
+| 50/s | 2,000 | 50.3 | 50.4 | 142 / 129 ms | 0 |
+| 100/s | 4,000 | 101.2 | 101.1 | 169 / 147 ms | 0 |
+| 200/s | 8,000 | 204.6 | 204.0 | 256 / 241 ms | 0 |
+| 400/s | 16,000 | 221.2 | 220.4 | 254 / 498 ms | 0 |
+| as fast as possible | 4,000 | 218.7 | 217.3 | 252 / 269 ms | 0 |
+
+- The scorer kept up at every step: out/s is within 1% of in/s and there were no failures.
+- The ceiling is on the input side: asked for 400/s or for full speed, the replayer only got about 220 events/s
+  accepted. It sends one POST at a time (each also writes the feature store first), so this measures one sequential
+  client through the upstream API, not the scorer. These runs do not separate the replayer's own cost from the
+  Event Processor's; a parallel replayer would be needed to push further.
+- At the 400/s step the last 10% of events took about twice as long end to end as the first 10% (498 vs 254 ms):
+  some queueing appeared, still well under a second.
+- Claim: about 220 events/s sustained end to end with no backlog, on one laptop, limited by the single-client
+  ingest. Not a capacity claim for any other setup.
+
+## 6. Redis wipe recovery (Event Processor v1.2)
+
+`make wipe-check`, 17 Dec, fixture model and data, upstream image v1.2.
+- Phase A: worker and scorer stopped, 200 events replayed (200 entries on the fan-out stream), Redis stream DB
+  (db 0) flushed: streams and consumer groups gone, feature store (db 1, 436 keys) kept. After restart the
+  upstream sweeper rebuilt both streams from Postgres: 200 scores, 200 ledger entries.
+- Phase B: Redis flushed again with the scorer running (its consumer group disappears), then 1,000 rows replayed
+  (first 200 duplicates): the scorer recreated its group without a restart; 1,000 scores, 1,000 ledger entries.
+- `/reconcile`: replayed 1000, scored 1000, score_failures 0, unscored 0. Each event scored once.
+- Before v1.2 the sweeper re-sent stuck events only to the workers' stream, so events lost from the fan-out stream
+  in a Redis crash were never scored, and the scorer stopped on NOGROUP until restarted.

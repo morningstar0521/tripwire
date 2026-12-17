@@ -132,7 +132,12 @@ drove early stopping; the test window has more fraud). Details and caveats:
 The scorer reads up to 100 events per stream read and scores them in one model call, then writes and ACKs
 each event. Scoring one event at a time, the same run reached 13.3 s p95 end to end because the 4,117-tree model
 (~21 ms per call) could not keep up and the queue grew. With batching, batches grow when events back up, so the
-per-event cost falls as load rises. Maximum sustainable throughput has not been measured yet. Details:
+per-event cost falls as load rises.
+
+**Throughput** (`make throughput`, same machine, one fresh stack per rate): the scorer kept up at every step
+(50, 100, 200/s matched exactly, 0 failures). Asked for 400/s or full speed, input stopped at **~220 events/s**,
+and output matched it (220.4 out vs 221.2 in, median end to end under 0.5 s). The limit is the ingest side: one
+replayer sending one POST at a time through the upstream API, not the scorer. Details:
 [`reports/monitoring.md`](reports/monitoring.md).
 
 ## Engineering highlights
@@ -144,6 +149,10 @@ per-event cost falls as load rises. Maximum sustainable throughput has not been 
   `/reconcile` check that every replayed transaction got a score.
 - **Chaos-tested:** the smoke test starts a scorer that exits right after its first INSERT and before the ACK; the
   replacement reclaims the pending messages and the table still has exactly one row per event.
+- **Survives a Redis wipe** (`make wipe-check`): Redis is flushed twice mid-run, once with the worker and scorer
+  down and once with the scorer running. The upstream sweeper (v1.2, a fix made for this) rebuilds both streams
+  from Postgres, the scorer recreates its lost consumer group, and all 1,000 events are scored once and in the
+  ledger once.
 - **Training-serving parity by construction:** one feature package (`tripwire_features/`), velocity windows
   `[t - w, t)` that do not depend on when they are read, and parity tests on 1,000 rows in two read orders.
 - **Safe model loading:** the scorer refuses to start if any artifact fails its SHA-256 manifest or if the training
@@ -170,6 +179,7 @@ per-event cost falls as load rises. Maximum sustainable throughput has not been 
 
 ```bash
 make smoke      # builds and starts everything, runs every check above on 1,000 synthetic rows, then cleans up
+make wipe-check # flushes Redis twice mid-run; every event must still be scored once (~3 min)
 ```
 
 **With the real data** (needs Docker and a Kaggle account that accepted the IEEE-CIS competition rules):
@@ -180,6 +190,7 @@ make data prep m2          # download, features + time split, train (LR, LightGB
 make drift-demo            # natural vs injected drift on 5,000 replayed test rows
 make retrain-cycle         # shifted retrain -> offline compare -> shadow on 20,000 rows -> promotion test
 make latency               # champion latency at a steady 50 events/s
+make throughput            # max sustained rate, one fresh stack per rate 50/100/200/400/max (~10 min)
 ```
 
 `make showcase` runs the champion and the retrained challenger together and writes the aggregate dashboard
