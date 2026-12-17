@@ -4,7 +4,8 @@ COMP := ieee-fraud-detection
 RAW := data/raw
 
 .PHONY: help data prep fixture prep-fixture train ablations calibrate evaluate package m2 seeds seed-report notebook-check test \
-	fixture-model up down smoke replay drift drift-demo challenger shadow shadow-demo trigger retrain-cycle snapshot latency showcase
+	fixture-model up down smoke replay drift drift-demo challenger shadow shadow-demo trigger retrain-cycle snapshot latency showcase \
+	wipe-check throughput
 
 ## Show this list (default target: a bare `make` never starts a download)
 help:
@@ -128,6 +129,14 @@ snapshot:
 ## Real data only (Mac): champion latency at a steady 50/s, default threads vs PREDICT_THREADS=1 (~5 min)
 latency:
 	scripts/latency.sh
+
+## Real data only (Mac): max sustained throughput, one fresh stack per rate 50/100/200/400/max (~10 min)
+throughput:
+	scripts/throughput.sh
+
+## Docker, fixture data: two Redis wipes mid-run, every event still scored once (Event Processor v1.2 sweeper)
+wipe-check:
+	scripts/wipe_check.sh
 
 ## Real data only (Mac): one showcase run (champion + retrained challenger) -> snapshot/data.json (~15-20 min)
 showcase:

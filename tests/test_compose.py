@@ -125,3 +125,34 @@ def test_make_help_is_the_default_and_lists_targets():
                          check=True).stdout
     for target in ["smoke", "data", "m2", "replay", "drift", "retrain-cycle", "latency", "showcase", "help"]:
         assert f"  {target} " in out, target
+
+
+def test_relay_sweeper_timing_is_overridable_with_upstream_defaults():
+    relay = compose()["ep-relay"]["environment"]
+    assert relay["FANOUT_STREAM"] == "events:fanout"
+    assert relay["SWEEP_INTERVAL_MS"] == "${SWEEP_INTERVAL_MS:-30000}"
+    assert relay["SWEEP_STALE_MS"] == "${SWEEP_STALE_MS:-120000}"
+    assert relay["BACKOFF_CAP_MS"] == "${BACKOFF_CAP_MS:-30000}"   # upstream requires SWEEP_STALE_MS > BACKOFF_CAP_MS
+
+
+def test_redis_wipe_check_script():
+    import subprocess
+
+    script = ROOT / "scripts/wipe_check.sh"
+    subprocess.run(["bash", "-n", str(script)], check=True)
+    s = script.read_text()
+    assert "FLUSHDB" in s and "redis-cli -n 0" in s            # wipe the streams only, never the feature store (db 1)
+    assert "--profile replay --profile shadow build" in s     # up --build skips profiled services
+    assert "WIPE CHECK OK" in s
+    assert "\nwipe-check:" in (ROOT / "Makefile").read_text()
+
+
+def test_throughput_script():
+    import subprocess
+
+    script = ROOT / "scripts/throughput.sh"
+    subprocess.run(["bash", "-n", str(script)], check=True)
+    s = script.read_text()
+    assert "--profile replay --profile shadow build" in s
+    assert "THROUGHPUT" in s
+    assert "\nthroughput:" in (ROOT / "Makefile").read_text()

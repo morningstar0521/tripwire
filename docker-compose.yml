@@ -59,6 +59,9 @@ services:
       CMD: relay
       FANOUT_STREAM: events:fanout
       FANOUT_MAXLEN: '1000000'
+      SWEEP_INTERVAL_MS: ${SWEEP_INTERVAL_MS:-30000}   # upstream defaults; make wipe-check shortens them
+      SWEEP_STALE_MS: ${SWEEP_STALE_MS:-120000}
+      BACKOFF_CAP_MS: ${BACKOFF_CAP_MS:-30000}         # upstream requires SWEEP_STALE_MS > BACKOFF_CAP_MS
 
   ep-worker:
     <<: *ep
