@@ -1,6 +1,6 @@
 # Tripwire
 
-**Real-time fraud risk scoring on an exactly-once payment event pipeline, with the full MLOps loop around the model:
+**Real-time fraud risk scoring with effectively-once scoring on an at-least-once payment event pipeline, with the full MLOps loop around the model:
 drift monitoring, shadow deployment, a promotion test with criteria fixed in advance, and a retraining trigger.**
 
 [![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://tripwire-fraud.streamlit.app/)
@@ -21,10 +21,10 @@ questions a production ML system has to answer, with measured evidence for each:
 |---|---|---|
 | Is the model actually good? | Time-ordered split, LR baseline, ablations, 3 seeds, calibration | PR-AUC **0.586 +/- 0.002** vs 0.167 for logistic regression |
 | Do training and serving compute the same features? | One shared feature package + parity tests | online == offline within 1e-9 (features) and 1e-12 (scores) |
-| What happens under duplicates, crashes and data loss? | `UNIQUE (event_id, model_version)` + `ON CONFLICT DO NOTHING` before `XACK`, `XAUTOCLAIM` retries, sweeper rebuild after a Redis wipe | scorer killed between INSERT and ACK, or Redis flushed twice mid-run -> still exactly one row per event |
+| What happens under duplicates, crashes and data loss? | `UNIQUE (event_id, model_version)` + `ON CONFLICT DO NOTHING` before `XACK`, `XAUTOCLAIM` retries, sweeper rebuild after a Redis wipe | scorer killed between INSERT and ACK, or the Redis stream database flushed twice mid-run -> still exactly one score row per event and model version |
 | How do we know when the model goes stale? | PSI drift on 16 features + recall on matured labels | rules fire and are logged with their inputs |
 | Can it keep up with a live stream? | Each stream batch scored in one model call; write-then-ACK per event | end to end **155 ms p95** at 50 events/s; **~220 events/s** sustained (ingest-limited) with the real model |
-| When is a new model allowed to replace the old one? | Shadow scoring + a promotion test fixed in advance | one challenger rejected, one promoted, both on 5,000+ replayed events |
+| When is a new model allowed to replace the old one? | Shadow scoring + a promotion test fixed in advance | a negative control (identity features removed) rejected, a retrained challenger promoted, both on 5,000+ replayed events |
 
 > **Honest scope:** synthetic replay of IEEE-CIS historical transactions (Kaggle). No real users, not in production.
 > Amounts are IEEE-CIS values relabelled as INR to fit the upstream schema. All latency is local Docker Compose on
@@ -107,11 +107,14 @@ Full tables: [`reports/results.md`](reports/results.md), [`reports/seeds.md`](re
 |---|---|
 | **Natural drift**, first 5,000 test rows | highest PSI 0.141 (D15): no feature crosses 0.20, no rule fires |
 | **Injected drift** (every amount x1.2, labelled `injected` in the database) | TransactionAmt PSI 0.308 -> `psi_review` logged |
-| **Shadow: challenger without identity features** (5,000 events) | PR-AUC diff -0.056, 95% CI [-0.084, -0.028] -> **rejected** |
+| **Shadow: negative control** (challenger with identity features removed, expected to lose; 5,000 events) | PR-AUC diff -0.056, 95% CI [-0.084, -0.028] -> **rejected** |
 | **Retrain on a window shifted forward** (offline, full test window) | PR-AUC 0.5885 -> 0.6323, recall @ 1% FPR 50.3% -> 53.3% |
 | **Shadow: retrained challenger** (20,000 events, 745 fraud) | +0.022 [+0.007, +0.037], McNemar p = 1e-13 -> **promoted** |
 | **Recall rule** on matured labels | 0.670 vs 0.755 on val (-11.3%) -> `recall_review` logged |
 | **Feature parity on real data** | PSI from the live online path equals offline PSI to 4 decimals |
+
+The promotion test uses two paired tests on the same events: a bootstrap CI on the PR-AUC difference (ranking) and
+McNemar on review-decision correctness at the cost threshold (each event: was the review/clear decision right?).
 
 The two retrain numbers differ because they measure different rows: +0.044 PR-AUC is offline on the full test
 window (44,290 rows); +0.022 is the shadow comparison on its first 20,000 replayed events, where both models
@@ -128,6 +131,10 @@ drove early stopping; the test window has more fraud). Details and caveats:
 |---|---|---|---|
 | End to end (replayer POST -> score row, through the Event Processor) | **117 ms** | **155 ms** | **213 ms** |
 | Model inference per event (amortized over each stream batch) | 6.4 ms | 24.7 ms | 30.6 ms |
+
+End to end includes the whole upstream path (API, outbox, the relay's 100 ms poll interval, Redis stream) before
+Tripwire sees the event. With the tiny synthetic fixture model (inference p50 0.65 ms), the same pipeline measures
+95 ms p50 end to end (`make smoke`), so most of the 117 ms p50 is pipeline overhead, not the scorer.
 
 The scorer reads up to 100 events per stream read and scores them in one model call, then writes and ACKs
 each event. Scoring one event at a time, the same run reached 13.3 s p95 end to end because the 4,117-tree model
@@ -146,11 +153,13 @@ replayer sending one POST at a time through the upstream API, not the scorer. De
   still written then ACKed on its own, and one bad event only holds back itself.
 - **Exactly one score per event and model version** on an at-least-once stream: dedup key in Postgres, write before
   ACK, `XAUTOCLAIM` for messages whose consumer died, `score_failures` after N attempts (no silent drops), and a
-  `/reconcile` check that every replayed transaction got a score.
+  `/reconcile` check that reports any replayed transaction without a score (it detects gaps; it does not backfill).
 - **Chaos-tested:** the smoke test starts a scorer that exits right after its first INSERT and before the ACK; the
   replacement reclaims the pending messages and the table still has exactly one row per event.
-- **Survives a Redis wipe** (`make wipe-check`): Redis is flushed twice mid-run, once with the worker and scorer
-  down and once with the scorer running. The upstream sweeper (v1.2, a fix made for this) rebuilds both streams
+- **Survives a Redis stream wipe** (`make wipe-check`): the Redis stream database (db 0: both streams and their
+  consumer groups) is flushed twice mid-run, once with the worker and scorer down and once with the scorer running.
+  The feature store (db 1) is kept and the script checks it is untouched; losing features is a separate failure
+  mode (see Known limitations). The upstream sweeper (v1.2, a fix made for this) rebuilds both streams
   from Postgres, the scorer recreates its lost consumer group, and all 1,000 events are scored once and in the
   ledger once.
 - **Training-serving parity by construction:** one feature package (`tripwire_features/`), velocity windows
@@ -172,6 +181,9 @@ replayer sending one POST at a time through the upstream API, not the scorer. De
 - **Redis is not durable for features:** the feature store (Redis db 1) uses the same AOF (fsync every second) as the
   streams. A Redis crash can lose the last second of feature writes; those events then fail into `score_failures`
   (visible, not silent) instead of being scored.
+- **No automatic backfill:** a scorer that lags more than the upstream `FANOUT_MAXLEN` (1,000,000 messages) loses
+  them. `/reconcile` reports unscored transactions, but nothing re-scores them yet; a periodic reconcile-and-score
+  job is the fix.
 
 ### Feature store: what production would change
 
@@ -199,7 +211,7 @@ In a production system:
 
 ```bash
 make smoke      # builds and starts everything, runs every check above on 1,000 synthetic rows, then cleans up
-make wipe-check # flushes Redis twice mid-run; every event must still be scored once (~3 min)
+make wipe-check # flushes the Redis stream DB twice mid-run; every event must still be scored once (~3 min)
 ```
 
 **With the real data** (needs Docker and a Kaggle account that accepted the IEEE-CIS competition rules):
