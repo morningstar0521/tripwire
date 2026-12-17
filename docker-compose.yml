@@ -1,5 +1,5 @@
 x-ep: &ep
-  image: ghcr.io/morningstar0521/idempotent-event-processor:v1.1
+  image: ghcr.io/morningstar0521/idempotent-event-processor:v1.2
   environment: &ep-env
     NODE_ENV: development
     DATABASE_URL: postgres://postgres:postgres@postgres:5432/events
@@ -36,7 +36,7 @@ services:
 
   # ---- Upstream: Idempotent Event Processor (pinned image, no source here) ----
   ep-migrate:
-    image: ghcr.io/morningstar0521/idempotent-event-processor:v1.1
+    image: ghcr.io/morningstar0521/idempotent-event-processor:v1.2
     entrypoint: ['node', 'dist/bin/migrate.js']
     environment:
       NODE_ENV: development

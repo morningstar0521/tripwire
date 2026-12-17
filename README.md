@@ -64,8 +64,9 @@ flowchart LR
 ```
 
 - **No fork, no copied code.** Tripwire runs the upstream processor from a versioned image
-  (`ghcr.io/morningstar0521/idempotent-event-processor:v1.1`). v1.1 added one generic, opt-in feature: a fan-out
-  stream for downstream subscribers. Upstream has no knowledge of Tripwire.
+  (`ghcr.io/morningstar0521/idempotent-event-processor:v1.2`). v1.1 added one generic, opt-in feature: a fan-out
+  stream for downstream subscribers; v1.2 makes the sweeper re-deliver to it, so a Redis wipe no longer loses
+  events for subscribers. Upstream has no knowledge of Tripwire.
 - **Why a separate stream:** upstream workers `XACK` + `XDEL` the main stream, and its invariants require that stream
   to drain to zero, so a second consumer group there is impossible. `events:fanout` is written in the same `MULTI`.
 - **Why a feature store:** the upstream payload schema is strict (merchant, amount, currency, payment id), so the
@@ -159,9 +160,9 @@ per-event cost falls as load rises. Maximum sustainable throughput has not been 
 ### Known limitations
 
 - **Calibration drift:** scores under-predict in the 0.1-0.7 band on the test window (see Results); not recalibrated.
-- **Upstream sweeper gap:** the Event Processor's sweeper re-publishes stuck events only to `events:stream`, not to
-  the `events:fanout` stream Tripwire reads, so a swept event would never be scored. Not seen in any run;
-  `/reconcile` would report it as an unscored transaction. The fix belongs upstream (publish to both streams).
+- **Redis is not durable for features:** the feature store (Redis db 1) uses the same AOF (fsync every second) as the
+  streams. A Redis crash can lose the last second of feature writes; those events then fail into `score_failures`
+  (visible, not silent) instead of being scored.
 
 ## Run it
 

@@ -42,7 +42,8 @@ API, like any other client.
 
 ## Contract with the Event Processor
 
-1. Tripwire pulls `ghcr.io/morningstar0521/idempotent-event-processor:v1.1`.
+1. Tripwire pulls `ghcr.io/morningstar0521/idempotent-event-processor:v1.2` (v1.2: the sweeper also re-delivers
+   to the fan-out stream, so a Redis wipe is recoverable for subscribers too).
    It contains no upstream source code.
 2. v1.1 added one generic, opt-in feature: a fan-out stream for downstream
    subscribers (`FANOUT_STREAM`, off by default). See
