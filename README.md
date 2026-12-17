@@ -21,9 +21,9 @@ questions a production ML system has to answer, with measured evidence for each:
 |---|---|---|
 | Is the model actually good? | Time-ordered split, LR baseline, ablations, 3 seeds, calibration | PR-AUC **0.586 +/- 0.002** vs 0.167 for logistic regression |
 | Do training and serving compute the same features? | One shared feature package + parity tests | online == offline within 1e-9 (features) and 1e-12 (scores) |
-| What happens under duplicates and crashes? | `UNIQUE (event_id, model_version)` + `ON CONFLICT DO NOTHING` before `XACK`, `XAUTOCLAIM` retries | scorer killed between INSERT and ACK -> still exactly one row |
+| What happens under duplicates, crashes and data loss? | `UNIQUE (event_id, model_version)` + `ON CONFLICT DO NOTHING` before `XACK`, `XAUTOCLAIM` retries, sweeper rebuild after a Redis wipe | scorer killed between INSERT and ACK, or Redis flushed twice mid-run -> still exactly one row per event |
 | How do we know when the model goes stale? | PSI drift on 16 features + recall on matured labels | rules fire and are logged with their inputs |
-| Can it keep up with a live stream? | Each stream batch scored in one model call; write-then-ACK per event | end to end **155 ms p95** at 50 events/s with the real model |
+| Can it keep up with a live stream? | Each stream batch scored in one model call; write-then-ACK per event | end to end **155 ms p95** at 50 events/s; **~220 events/s** sustained (ingest-limited) with the real model |
 | When is a new model allowed to replace the old one? | Shadow scoring + a promotion test fixed in advance | one challenger rejected, one promoted, both on 5,000+ replayed events |
 
 > **Honest scope:** synthetic replay of IEEE-CIS historical transactions (Kaggle). No real users, not in production.
