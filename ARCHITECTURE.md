@@ -83,3 +83,4 @@ API, like any other client.
 | Group `fraud` lag nears MAXLEN | lag metric alert; documented data-loss risk |
 | Model artifact missing or hash mismatch | scorer refuses to start |
 | Labels not matured | drift/shadow jobs log "no matured labels" and write no metric |
+| Redis loses recent feature writes (AOF fsync every second) | scorer cannot find the features: retries, then `score_failures` (visible). Production path: README "Feature store: what production would change" |

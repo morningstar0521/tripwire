@@ -66,7 +66,7 @@ flowchart LR
 - **No fork, no copied code.** Tripwire runs the upstream processor from a versioned image
   (`ghcr.io/morningstar0521/idempotent-event-processor:v1.2`). v1.1 added one generic, opt-in feature: a fan-out
   stream for downstream subscribers; v1.2 makes the sweeper re-deliver to it, so a Redis wipe no longer loses
-  events for subscribers. Upstream has no knowledge of Tripwire.
+  events for subscribers. The upstream repo has no Tripwire-specific code (its README links here as a user).
 - **Why a separate stream:** upstream workers `XACK` + `XDEL` the main stream, and its invariants require that stream
   to drain to zero, so a second consumer group there is impossible. `events:fanout` is written in the same `MULTI`.
 - **Why a feature store:** the upstream payload schema is strict (merchant, amount, currency, payment id), so the
@@ -172,6 +172,26 @@ replayer sending one POST at a time through the upstream API, not the scorer. De
 - **Redis is not durable for features:** the feature store (Redis db 1) uses the same AOF (fsync every second) as the
   streams. A Redis crash can lose the last second of feature writes; those events then fail into `score_failures`
   (visible, not silent) instead of being scored.
+
+### Feature store: what production would change
+
+The side-channel feature store is a portfolio shortcut, forced by the upstream payload schema (merchant, amount,
+currency, payment id only). The replayer writes each transaction's raw columns to Redis *before* posting the event,
+so features and events travel separately and Redis holds state that exists nowhere else.
+
+In a production system:
+- **Raw attributes travel with the event.** The payment service would publish the transaction's attributes in the
+  event (or commit them to Postgres in the same transaction as the outbox row), so the scorer never depends on a
+  second write that can be lost.
+- **Velocity state is derived, not primary.** Per-uid counts and sums would be built from the durable, ordered event
+  log by a stream processor with a changelog-backed state store (Kafka + Flink or Kafka Streams), or kept in Redis
+  only as a cache fed by CDC from Postgres (for example Debezium). Losing the cache then means rebuilding it from
+  the log, not losing data.
+- **The same definitions stay shared.** The window rule `[t - w, t)` and the feature package would still be the one
+  source for both the batch (training) and streaming (serving) paths, which is what the parity tests check today.
+- **Point-in-time correctness uses event time, not read time.** Windows are keyed on the transaction timestamp, so
+  features do not depend on when the scorer reads them (lag or redelivery), as the parity tests check today.
+  Events that arrive out of order would additionally need watermarks or late-event handling in the stream processor.
 
 ## Run it
 
