@@ -7,7 +7,7 @@
    |  1. POST /v1/events  (Idempotency-Key: ieee-{TransactionID})
    |  2. HSET tw:txn:{TransactionID}  -> Tripwire feature store (Redis db 1)
    v
- +-------------------- Event Processor v1.1 (pinned image) --------------------+
+ +-------------------- Event Processor v1.2 (pinned image) --------------------+
  |  ep-api -> Postgres(events, outbox) -> ep-relay --MULTI--> events:stream    |
  |                                              \                -> ep-worker  |
  |                                               \--> events:fanout (opt-in)   |
@@ -43,7 +43,7 @@ API, like any other client.
 ## Contract with the Event Processor
 
 1. Tripwire pulls `ghcr.io/morningstar0521/idempotent-event-processor:v1.2` (v1.2: the sweeper also re-delivers
-   to the fan-out stream, so a Redis wipe is recoverable for subscribers too).
+   to the fan-out stream, so a stream-database wipe is recoverable for subscribers too).
    It contains no upstream source code.
 2. v1.1 added one generic, opt-in feature: a fan-out stream for downstream
    subscribers (`FANOUT_STREAM`, off by default). See

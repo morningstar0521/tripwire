@@ -47,7 +47,7 @@ flowchart LR
     R["Replayer<br/>(IEEE-CIS rows)"] -->|"1. raw features + history"| FS[("Redis db 1<br/>feature store")]
     R -->|"2. POST /v1/events<br/>Idempotency-Key"| API
 
-    subgraph EP["Idempotent Event Processor v1.1 (pinned image)"]
+    subgraph EP["Idempotent Event Processor v1.2 (pinned image)"]
         API["ep-api"] --> PG1[("Postgres<br/>events + outbox")]
         PG1 --> RELAY["ep-relay"]
         RELAY -->|"same MULTI"| S1["events:stream"] --> W["ep-worker<br/>(ledger)"]
@@ -77,6 +77,26 @@ flowchart LR
   replayer writes the raw IEEE-CIS row to Redis *before* posting the event. The scorer looks the event up through the
   public API, maps it to its transaction, and builds features with the same code used in training.
 
+### Feature store: what production would change
+
+The side-channel feature store is a portfolio shortcut, forced by the upstream payload schema (merchant, amount,
+currency, payment id only). The replayer writes each transaction's raw columns to Redis *before* posting the event,
+so features and events travel separately and Redis holds state that exists nowhere else.
+
+In a production system:
+- **Raw attributes travel with the event.** The payment service would publish the transaction's attributes in the
+  event (or commit them to Postgres in the same transaction as the outbox row), so the scorer never depends on a
+  second write that can be lost.
+- **Velocity state is derived, not primary.** Per-uid counts and sums would be built from the durable, ordered event
+  log by a stream processor with a changelog-backed state store (Kafka + Flink or Kafka Streams), or kept in Redis
+  only as a cache fed by CDC from Postgres (for example Debezium). Losing the cache then means rebuilding it from
+  the log, not losing data.
+- **The same definitions stay shared.** The window rule `[t - w, t)` and the feature package would still be the one
+  source for both the batch (training) and streaming (serving) paths, which is what the parity tests check today.
+- **Point-in-time correctness uses event time, not read time.** Windows are keyed on the transaction timestamp, so
+  features do not depend on when the scorer reads them (lag or redelivery), as the parity tests check today.
+  Events that arrive out of order would additionally need watermarks or late-event handling in the stream processor.
+
 ## Results
 
 ### Offline model (test window = latest 7.5% by TransactionDT, 44,290 rows, fraud 3.91%)
@@ -98,8 +118,9 @@ test window has more fraud (3.91%), so the likely cause is a prior shift; recali
 - **Identity features add 0.021 PR-AUC** (3 seeds, ranges do not overlap). **Velocity features show no net lift**
   (+0.001 over 3 seeds, inside seed noise), but by slice they do something: for uids with 1-2 earlier transactions
   in 7 days they add +0.012 PR-AUC (positive for all 3 seeds, above the no-uid control's noise), and for the most
-  active uids (10+) they cost -0.042 (negative for all 3 seeds, only 48 fraud). The two effects cancel. They stay
-  because the online path, parity tests and drift monitoring use them:
+  active uids (10+) they cost -0.042 (negative for all 3 seeds, only 48 fraud). The two effects cancel, so dropping them
+  would not improve accuracy either; they stay because they are the stateful part of the online path that the parity
+  tests and drift rules exercise. The next experiment is capping the counts for the most active uids:
   [`reports/velocity_slices.md`](reports/velocity_slices.md).
 - **Why the baseline collapses:** one high-volume account in the test window has velocity values far outside
   anything seen in training. Logistic regression extrapolates linearly and ranks all 955 of its rows (0 fraud) at
@@ -122,7 +143,7 @@ Full tables: [`reports/results.md`](reports/results.md), [`reports/seeds.md`](re
 | **Retrain on a window shifted forward** (offline, full test window; the shadow result below uses other rows, see note) | PR-AUC 0.5885 -> 0.6323, recall @ 1% FPR 50.3% -> 53.3% |
 | **Shadow: retrained challenger** (20,000 events, 745 fraud) | +0.022 [+0.007, +0.037], McNemar p = 1e-13 -> **promoted** |
 | **Recall rule** on matured labels | 0.670 vs 0.755 on val (-11.3%) -> `recall_review` logged |
-| **Label delay** (simulated delays, the live recall rule) | immediate labels: fires on day 0.5. Chargeback-like delays (median 30 days): only 2% of fraud labels exist when the 16-day window ends, and the rule fires 16.8 days later (5 seeds: 16.2 to 21.0); with 30% fast fraud reports, 2.5 days later |
+| **Label delay** (simulated delays, the live recall rule) | with immediate labels the rule fires on day 0.5 of the 16-day window. Chargeback-like delays (median 30 days): only 2% of fraud labels exist when the window ends, and the rule fires on day 17.2, 16.8 days later than with immediate labels (5 seeds: 16.2 to 21.0); with 30% fast fraud reports it fires on day 3.0, 2.5 days later |
 | **Feature parity on real data** | PSI from the live online path equals offline PSI to 4 decimals |
 
 The promotion test uses two paired tests on the same events: a bootstrap CI on the PR-AUC difference (ranking) and
@@ -168,7 +189,9 @@ replayer sending one POST at a time through the upstream API, not the scorer.
 **Scorer ceiling** (`make scorer-ceiling`: scorer stopped, 20,000 real events queued on the fan-out stream, then
 drained): **343.5 events/s** with one scorer, 0 failures. Model calls were 21.1% of the drain time (full 100-event
 batches, amortized inference p50 0.60 ms), so the next bottleneck is the per-event work around the model: the event
-lookup on the upstream API, feature reads and the Postgres write. Details:
+lookup on the upstream API, feature reads and the Postgres write. What I would optimise next: one pipelined Redis
+read and one multi-row insert per batch, then more consumers in the same group. Carrying the transaction payload in
+the stream message would remove the per-event API lookup, but needs an upstream schema change. Details:
 [`reports/monitoring.md`](reports/monitoring.md).
 
 ## Engineering highlights
@@ -204,30 +227,11 @@ lookup on the upstream API, feature reads and the Postgres write. Details:
 - **Calibration drift:** scores under-predict in the 0.1-0.7 band on the test window (see Results); not recalibrated.
 - **Redis is not durable for features:** the feature store (Redis db 1) uses the same AOF (fsync every second) as the
   streams. A Redis crash can lose the last second of feature writes; those events then fail into `score_failures`
-  (visible, not silent) instead of being scored.
+  (visible, not silent) instead of being scored. The production fix is described under Architecture ("Feature
+  store: what production would change").
 - **No automatic backfill:** a scorer that lags more than the upstream `FANOUT_MAXLEN` (1,000,000 messages) loses
   them. `/reconcile` reports unscored transactions, but nothing re-scores them yet; a periodic reconcile-and-score
   job is the fix.
-
-### Feature store: what production would change
-
-The side-channel feature store is a portfolio shortcut, forced by the upstream payload schema (merchant, amount,
-currency, payment id only). The replayer writes each transaction's raw columns to Redis *before* posting the event,
-so features and events travel separately and Redis holds state that exists nowhere else.
-
-In a production system:
-- **Raw attributes travel with the event.** The payment service would publish the transaction's attributes in the
-  event (or commit them to Postgres in the same transaction as the outbox row), so the scorer never depends on a
-  second write that can be lost.
-- **Velocity state is derived, not primary.** Per-uid counts and sums would be built from the durable, ordered event
-  log by a stream processor with a changelog-backed state store (Kafka + Flink or Kafka Streams), or kept in Redis
-  only as a cache fed by CDC from Postgres (for example Debezium). Losing the cache then means rebuilding it from
-  the log, not losing data.
-- **The same definitions stay shared.** The window rule `[t - w, t)` and the feature package would still be the one
-  source for both the batch (training) and streaming (serving) paths, which is what the parity tests check today.
-- **Point-in-time correctness uses event time, not read time.** Windows are keyed on the transaction timestamp, so
-  features do not depend on when the scorer reads them (lag or redelivery), as the parity tests check today.
-  Events that arrive out of order would additionally need watermarks or late-event handling in the stream processor.
 
 ## Run it
 
@@ -287,4 +291,6 @@ GitHub Actions. Upstream: TypeScript/Node event processor.
 
 ## Design docs
 
-[`ARCHITECTURE.md`](ARCHITECTURE.md) . [`CONTRACTS.md`](CONTRACTS.md) . [`MODEL_SPEC.md`](MODEL_SPEC.md)
+[`ARCHITECTURE.md`](ARCHITECTURE.md) . [`DECISIONS.md`](DECISIONS.md) (why it is built this way) .
+[`OPERATIONS.md`](OPERATIONS.md) (SLOs, what would page, tested and untested failure modes) .
+[`CONTRACTS.md`](CONTRACTS.md) . [`MODEL_SPEC.md`](MODEL_SPEC.md)
