@@ -29,6 +29,8 @@ Docker runs on an Apple M1 Pro (see `reports/monitoring.md`) and are not a capac
 
 Tested (in CI or the scripts):
 - Scorer crash between INSERT and ACK, and before INSERT (smoke chaos step, unit tests): exactly one row per event.
+  The chaos step ends the process abruptly (`os._exit`), the same path as the scorer being OOM-killed: unacked
+  messages stay pending and are reclaimed.
 - Duplicate fan-out messages and two model versions on one event (unit tests).
 - Upstream API down: retried, then `score_failures` after N attempts (unit tests).
 - Postgres not ready at startup (retries, then exit) and `/health` 503 when the DB is down (unit tests).
@@ -46,3 +48,7 @@ Not tested (known gaps):
   replayer's and the scorer's clocks.
 - A slow upstream API (timeouts are set at 5 s, behaviour under sustained slowness is unmeasured).
 - Several scorer replicas in one group (designed for, measured with one).
+- A consumer group at the wrong offset (recreated at a later ID, or reset by hand): group recreation after a wipe
+  is tested, a wrong starting offset is not; events before it would never be delivered.
+- The replayer stopping mid-run: `/reconcile` compares replayed transactions with scores, not the transactions that
+  should have been replayed, so a partial replay leaves the completeness SLO green while the window is incomplete.

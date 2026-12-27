@@ -120,8 +120,8 @@ is recalibrating on newer matured labels, and the label-delay simulation shows h
 
 - **Identity features add 0.021 PR-AUC** (3 seeds, ranges do not overlap). Serving-time coverage is the same as
   offline (the replay serves the test window as is): 20.9% of rows carry identity data and they hold 56.8% of the
-  fraud. On those rows the lift is +0.025 in every seed; on rows without identity data it is still +0.014 (all
-  seeds positive). That is not identity being used for those rows (their identity features are all missing): the
+  fraud. On those rows the lift is +0.025 in every seed; on rows without identity data the mean is +0.014 (all
+  seeds positive, but two of three are only +0.008, so the mean is driven by seed 42). That is not identity being used for those rows (their identity features are all missing): the
   model trained with identity features is a different model, with different splits on the other features. Coverage
   matches offline by construction in the replay; real traffic would need its own coverage check:
   [`reports/identity_slices.md`](reports/identity_slices.md). **Velocity features show no net lift**
