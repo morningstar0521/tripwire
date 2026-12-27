@@ -1,6 +1,7 @@
 """Velocity features by slice: where (if anywhere) do they change ranking quality?"""
 import numpy as np
 import pandas as pd
+import pytest
 
 from training import velocity_slices as vs
 
@@ -47,3 +48,28 @@ def test_report_on_fixture_models(processed_fixture_dir, tmp_path):
     for name in vs.SLICES:
         assert f"| {name} |" in text
     assert "TransactionID" not in text
+
+
+def test_seed_summary_reports_mean_and_sign_agreement():
+    out = vs.seed_summary([0.01, 0.02, 0.03])
+    assert out["mean"] == pytest.approx(0.02) and out["agree"] == "all +"
+    assert vs.seed_summary([-0.03, -0.04, -0.01])["agree"] == "all -"
+    assert vs.seed_summary([0.01, -0.02, 0.03])["agree"] == "mixed"
+    assert vs.seed_summary([None, 0.01])["n"] == 1
+
+
+def test_three_seed_report_on_fixture_models(processed_fixture_dir, tmp_path):
+    from training import train
+
+    pairs = []
+    for seed in (1, 2):
+        full, novel = tmp_path / f"full_{seed}", tmp_path / f"novel_{seed}"
+        train.main(["--processed", str(processed_fixture_dir), "--out", str(full), "--skip-lr", "--seed", str(seed)])
+        train.main(["--processed", str(processed_fixture_dir), "--out", str(novel), "--skip-lr", "--drop-velocity",
+                    "--seed", str(seed)])
+        pairs.append(f"{seed}:{full}:{novel}")
+    report = tmp_path / "velocity_slices.md"
+    vs.main(["--processed", str(processed_fixture_dir), "--pairs", *pairs, "--report", str(report),
+             "--min-positives", "1", "--resamples", "20"])
+    text = report.read_text()
+    assert "Across seeds" in text and "| Slice | Rows | Fraud | Lift seed 1 | Lift seed 2 |" in text

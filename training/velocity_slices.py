@@ -9,8 +9,13 @@ previous 7 days). Lift = PR-AUC(champion) - PR-AUC(no-velocity ablation) on the 
 Five slices are tested without a multiple-comparison correction, so a single CI that barely excludes 0 is weak
 evidence.
 
+Seeds: the bootstrap CI covers which test rows are sampled, not training-to-training variation. The no-uid control
+slice shows how large that variation is, so the report also compares several seed-matched pairs (--pairs
+label:champion_dir:no_velocity_dir ...) and shows the lift per seed, the mean and whether all seeds agree in sign.
+
 Usage: python -m training.velocity_slices [--processed data/processed] [--champion artifacts/champion]
-       [--no-velocity artifacts/ablations/no_velocity] [--report reports/velocity_slices.md]
+       [--no-velocity artifacts/ablations/no_velocity] [--pairs 42:DIR:DIR 7:DIR:DIR ...]
+       [--report reports/velocity_slices.md]
 """
 from __future__ import annotations
 
@@ -61,6 +66,28 @@ def paired_pr_auc_diff(y, without, with_, *, resamples: int = 1000, seed: int = 
             "ci_low": float(lo), "ci_high": float(hi)}
 
 
+def seed_summary(values) -> dict:
+    vals = [v for v in values if v is not None]
+    if not vals:
+        return {"n": 0, "mean": None, "agree": "n/a"}
+    agree = "all +" if all(v > 0 for v in vals) else "all -" if all(v < 0 for v in vals) else "mixed"
+    return {"n": len(vals), "mean": float(np.mean(vals)), "agree": agree}
+
+
+def render_seeds(table: list[tuple[str, int, int, list]], labels: list[str]) -> str:
+    head = "| Slice | Rows | Fraud | " + " | ".join(f"Lift seed {lbl}" for lbl in labels) + " | Mean | Sign |"
+    lines = ["## Across seeds", "",
+             "Lift per seed-matched pair (champion minus no-velocity ablation, same LightGBM seed). A slice effect "
+             "that is real should have the same sign for every seed and be clearly larger than the no-uid control.",
+             "", head, "|" + "---|" * (len(labels) + 5)]
+    for name, n, pos, diffs in table:
+        summ = seed_summary(diffs)
+        cells = " | ".join("n/a" if d is None else f"{d:+.4f}" for d in diffs)
+        mean = "n/a" if summ["mean"] is None else f"{summ['mean']:+.4f}"
+        lines.append(f"| {name} | {n:,} | {pos:,} | {cells} | {mean} | {summ['agree']} |")
+    return "\n".join(lines) + "\n"
+
+
 def _scores(model_dir: Path, test: pd.DataFrame) -> np.ndarray:
     meta = json.loads((model_dir / "train_meta.json").read_text())
     return load_lgbm(model_dir / "model.txt").predict(frame_from_meta(test, meta))
@@ -93,20 +120,32 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--processed", default="data/processed")
     parser.add_argument("--champion", default="artifacts/champion")
     parser.add_argument("--no-velocity", default="artifacts/ablations/no_velocity")
+    parser.add_argument("--pairs", nargs="*", default=None,
+                        help="label:champion_dir:no_velocity_dir; the first pair also gets the detailed CI table")
     parser.add_argument("--report", default="reports/velocity_slices.md")
     parser.add_argument("--min-positives", type=int, default=30)
     parser.add_argument("--resamples", type=int, default=1000)
     args = parser.parse_args(argv)
     test = pd.read_parquet(Path(args.processed) / "test.parquet")
-    with_v, without_v = _scores(Path(args.champion), test), _scores(Path(args.no_velocity), test)
+    pairs = [p.split(":", 2) for p in args.pairs] if args.pairs else [["main", args.champion, args.no_velocity]]
     y = test["isFraud"].to_numpy().astype(int)
     kw = dict(resamples=args.resamples, min_positives=args.min_positives)
-    rows = [("all test rows", paired_pr_auc_diff(y, without_v, with_v, **kw))]
-    for name, m in slice_masks(test).items():
-        rows.append((name, paired_pr_auc_diff(y[m], without_v[m], with_v[m], **kw)))
+    masks = {"all test rows": np.ones(len(y), dtype=bool), **slice_masks(test)}
+    per_pair = []
+    for label, champ, novel in pairs:
+        with_v, without_v = _scores(Path(champ), test), _scores(Path(novel), test)
+        per_pair.append((label, [(name, paired_pr_auc_diff(y[m], without_v[m], with_v[m], **kw))
+                                 for name, m in masks.items()]))
+    rows = per_pair[0][1]
+    text = render(rows, len(y))
+    if len(per_pair) > 1:
+        text = text.replace("# Velocity features by slice\n", f"# Velocity features by slice\n\nDetailed table: seed {per_pair[0][0]}.\n", 1)
+        table = [(name, int(m.sum()), int(y[m].sum()), [r[i][1].get("diff") for _, r in per_pair])
+                 for i, (name, m) in enumerate(masks.items())]
+        text += "\n" + render_seeds(table, [label for label, _ in per_pair])
     report = Path(args.report)
     report.parent.mkdir(parents=True, exist_ok=True)
-    report.write_text(render(rows, len(y)))
+    report.write_text(text)
     for name, r in rows:
         print(name, {k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()})
 

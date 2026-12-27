@@ -51,7 +51,8 @@ label-delay:
 
 ## Real data: champion vs the seed-matched no-velocity ablation on activity slices (where do velocity features help?)
 velocity-slices:
-	$(PY) -m training.velocity_slices
+	$(PY) -m training.velocity_slices --pairs 42:artifacts/champion:artifacts/ablations/no_velocity \
+	  7:artifacts/seeds/full_s7:artifacts/seeds/no_velocity_s7 123:artifacts/seeds/full_s123:artifacts/seeds/no_velocity_s123
 
 ## threshold.json + reference_stats.json + MANIFEST.sha256 (scorer verifies hashes at startup)
 package:
