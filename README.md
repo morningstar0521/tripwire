@@ -115,7 +115,11 @@ Calibration is not perfect on test: between predicted 0.1 and 0.7 the observed f
 predicted (about 0.36 observed at 0.25 predicted). The calibrator was fit on the cal window (fraud 3.05%) and the
 test window has more fraud (3.91%), so the likely cause is a prior shift; recalibrating on recent labels should reduce it.
 
-- **Identity features add 0.021 PR-AUC** (3 seeds, ranges do not overlap). **Velocity features show no net lift**
+- **Identity features add 0.021 PR-AUC** (3 seeds, ranges do not overlap). Serving-time coverage is the same as
+  offline (the replay serves the test window as is): 20.9% of rows carry identity data and they hold 56.8% of the
+  fraud. On those rows the lift is +0.025 in every seed; on rows without identity data it is still +0.014 (all
+  seeds positive), an indirect effect, since identity features are all missing there:
+  [`reports/identity_slices.md`](reports/identity_slices.md). **Velocity features show no net lift**
   (+0.001 over 3 seeds, inside seed noise), but by slice they do something: for uids with 1-2 earlier transactions
   in 7 days they add +0.012 PR-AUC (positive for all 3 seeds, above the no-uid control's noise), and for the most
   active uids (10+) they cost -0.042 (negative for all 3 seeds, only 48 fraud). The two effects cancel, so dropping them

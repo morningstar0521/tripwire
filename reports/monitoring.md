@@ -1,4 +1,4 @@
-# Tripwire: monitoring, shadow, latency, throughput, scorer ceiling, recovery, cost, label-delay and velocity results
+# Tripwire: monitoring, shadow, latency, throughput, scorer ceiling, recovery, cost, label-delay, velocity and identity results
 
 All runs below are local Docker Compose runs on an Apple M1 Pro (Docker VM: 10 CPUs, 8 GB), replaying rows of
 the IEEE-CIS **test window** (latest 7.5% by TransactionDT) through the Idempotent Event Processor. This is a
@@ -182,4 +182,17 @@ window, PR-AUC lift by activity slice (vel_cnt_7d = earlier transactions of the 
   effect overall: zero.
 - Not tested yet: capping or binning velocity counts so the most active uids stop hurting; that is the obvious next
   experiment. Velocity stays in the champion (online path, parity tests, drift monitoring).
+
+## 11. Identity features: coverage and where the lift comes from
+
+`make identity-slices`, 28 Dec. Champion vs the seed-matched no-identity ablation for seeds 42, 7, 123.
+- Coverage: 9,273 of 44,290 test rows (20.9%) have any identity data (`id_*`, DeviceType, DeviceInfo); they hold 984
+  of 1,733 fraud (56.8%). Fraud rate 10.61% with identity data, 2.14% without. The replay serves these same rows with
+  the same missingness, and the parity tests check online == offline scores, so this is the serving-time coverage.
+- Lift with identity data: +0.0245 / +0.0253 / +0.0263 (mean +0.0254): the headline +0.021 holds where identity
+  exists, with very little seed variation.
+- Lift without identity data: +0.0270 / +0.0074 / +0.0081 (mean +0.0142), positive for every seed. Identity features
+  are all missing in these rows, so this is indirect: the model trained with them separates the two populations and
+  fits the other features better within each. (In the first version of this report this slice was wrongly called a
+  noise-only control; the consistent sign shows it is not.)
 

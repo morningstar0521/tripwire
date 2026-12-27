@@ -3,8 +3,9 @@
 Identity data (id_* columns, DeviceType, DeviceInfo) exists only for transactions that have a row in
 train_identity. The test window is replayed as served, with its real missingness, so offline and online see the same
 identity coverage (the parity tests check online == offline scores). This report states that coverage and splits
-the champion-vs-no-identity lift into rows WITH identity data and rows WITHOUT it. Rows without identity data have
-nothing to lose when identity features are dropped, so that slice is the control: its lift is training noise.
+the champion-vs-no-identity lift into rows WITH identity data and rows WITHOUT it. Within rows without identity data
+every identity feature is missing, so identity cannot rank them directly: a consistent lift there is indirect (the
+model trained with identity features fits the other features differently), not a direct identity effect.
 
 Usage: python -m training.identity_slices [--processed data/processed] [--pairs 42:DIR:DIR 7:DIR:DIR ...]
        [--report reports/identity_slices.md]
@@ -69,14 +70,17 @@ def main(argv: list[str] | None = None) -> None:
             continue
         lines.append(f"| {name} | {r['n']:,} | {r['positives']:,} | {r['pr_auc_without']:.4f} | "
                      f"{r['pr_auc_with']:.4f} | {r['diff']:+.4f} | [{r['ci_low']:+.4f}, {r['ci_high']:+.4f}] |")
-    lines += ["", "Rows without identity data have nothing to lose when identity features are dropped: that slice "
-              "is the control, and its lift is training noise.", ""]
+    lines += ["", "Within rows without identity data every identity feature is missing, so identity cannot rank "
+              "those rows directly. A lift there that keeps its sign across seeds is indirect: trained with identity "
+              "features, the model separates the two populations (very different fraud rates) and fits the other "
+              "features better within each.", ""]
     text = "\n".join(lines)
     if len(per_pair) > 1:
         table = [(name, int(m.sum()), int(y[m].sum()), [r[i][1].get("diff") for _, r in per_pair])
                  for i, (name, m) in enumerate(masks.items())]
         text += "\n" + render_seeds(table, [label for label, _ in per_pair]).replace(
-            "champion minus no-velocity ablation", "champion minus no-identity ablation")
+            "champion minus no-velocity ablation", "champion minus no-identity ablation").replace(
+            "be clearly larger than the no-uid control", "be clearly larger than seed-to-seed variation")
     report = Path(args.report)
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(text)
