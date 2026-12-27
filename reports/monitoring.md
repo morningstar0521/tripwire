@@ -1,4 +1,4 @@
-# Tripwire: monitoring, shadow, latency, throughput, recovery, cost and label-delay results
+# Tripwire: monitoring, shadow, latency, throughput, scorer ceiling, recovery, cost, label-delay and velocity results
 
 All runs below are local Docker Compose runs on an Apple M1 Pro (Docker VM: 10 CPUs, 8 GB), replaying rows of
 the IEEE-CIS **test window** (latest 7.5% by TransactionDT) through the Idempotent Event Processor. This is a
@@ -148,4 +148,38 @@ labels only. Random scenarios: 5 seeds, median (range).
 - Shortening the wait: early proxy labels (fraud reports, issuer alerts), label-free input monitoring (PSI, already
   running), or a lower minimum-positives at the cost of noisier firing. Early-reported fraud can be a biased subset.
 - Table: [`label_delay.md`](label_delay.md).
+
+## 9. Scorer ceiling (no replayer in the way)
+
+`make scorer-ceiling`, 28 Dec, same machine, champion only. Scorer stopped, 20,000 test-window rows replayed
+unthrottled (all 20,000 on `events:fanout`, 0 scored), then the scorer started and drained the backlog.
+- 20,000 scored in 58.2 s (first to last `scored_at`, so startup is excluded): **343.5 events/s**, 0 failures.
+- Sum of amortized model time = 21.1% of the drain; inference p50 0.60 ms per event in full 100-event batches.
+- So the remaining ~79% is per-event work around the model: `GET /v1/events/{id}` on the upstream API, feature reads
+  from Redis, the Postgres insert and the `XACK`. Next steps if more throughput were needed: batch the event
+  lookups, pipeline the Redis reads, multi-row inserts, or more scorer consumers in the same group.
+- One scorer process, local Docker: not a capacity claim.
+
+## 10. Velocity features by slice
+
+`make velocity-slices`, 28 Dec. Champion vs the seed-matched no-velocity ablation for seeds 42, 7, 123 on the test
+window, PR-AUC lift by activity slice (vel_cnt_7d = earlier transactions of the same uid in 7 days).
+
+| Slice | Fraud | Lift seed 42 / 7 / 123 | Mean | Sign |
+|---|---|---|---|---|
+| all test rows | 1,733 | +0.0023 / -0.0023 / -0.0033 | -0.0011 | mixed |
+| no uid (control: no velocity features) | 722 | +0.0072 / -0.0052 / +0.0030 | +0.0016 | mixed |
+| first transaction in 7 days | 396 | +0.0016 / -0.0025 / -0.0074 | -0.0028 | mixed |
+| 1-2 earlier in 7 days | 325 | +0.0101 / +0.0146 / +0.0120 | +0.0122 | all + |
+| 3-9 earlier in 7 days | 242 | -0.0328 / +0.0011 / -0.0242 | -0.0186 | mixed |
+| 10+ earlier in 7 days | 48 | -0.0418 / -0.0082 / -0.0752 | -0.0418 | all - |
+
+- The no-uid control has no velocity features, yet its lift swings from -0.005 to +0.007: that is the size of
+  training-to-training noise per slice. The single-seed bootstrap CI does not capture it (seed 42 alone showed the
+  control and the 3-9 slice as "significant").
+- Consistent across seeds and above the control's range: +0.012 for lightly active uids (1-2 earlier). Consistent in
+  sign but noisy (48 fraud): a loss for the most active uids (10+), where velocity values are most extreme. Net
+  effect overall: zero.
+- Not tested yet: capping or binning velocity counts so the most active uids stop hurting; that is the obvious next
+  experiment. Velocity stays in the champion (online path, parity tests, drift monitoring).
 

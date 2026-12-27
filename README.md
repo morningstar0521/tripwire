@@ -95,8 +95,12 @@ Calibration is not perfect on test: between predicted 0.1 and 0.7 the observed f
 predicted (about 0.36 observed at 0.25 predicted). The calibrator was fit on the cal window (fraud 3.05%) and the
 test window has more fraud (3.91%), so the likely cause is a prior shift; recalibrating on recent labels should reduce it.
 
-- **Identity features add 0.021 PR-AUC** (3 seeds, ranges do not overlap). **Velocity features show no measurable
-  lift** (+0.001, inside seed noise); they stay because the online path, parity tests and drift monitoring use them.
+- **Identity features add 0.021 PR-AUC** (3 seeds, ranges do not overlap). **Velocity features show no net lift**
+  (+0.001 over 3 seeds, inside seed noise), but by slice they do something: for uids with 1-2 earlier transactions
+  in 7 days they add +0.012 PR-AUC (positive for all 3 seeds, above the no-uid control's noise), and for the most
+  active uids (10+) they cost -0.042 (negative for all 3 seeds, only 48 fraud). The two effects cancel. They stay
+  because the online path, parity tests and drift monitoring use them:
+  [`reports/velocity_slices.md`](reports/velocity_slices.md).
 - **Why the baseline collapses:** one high-volume account in the test window has velocity values far outside
   anything seen in training. Logistic regression extrapolates linearly and ranks all 955 of its rows (0 fraud) at
   the top; without them its recall @ 1% FPR goes from 0.0% to 30.6%. LightGBM is unaffected.
@@ -159,7 +163,12 @@ per-event cost falls as load rises.
 (50, 100, 200/s matched exactly, 0 failures). Asked for 400/s or full speed (`REPLAY_RATE=0`: the replayer's unthrottled loop), input stopped at
 **~220 events/s**,
 and output matched it (220.4 out vs 221.2 in, median end to end under 0.5 s). The limit is the ingest side: one
-replayer sending one POST at a time through the upstream API, not the scorer. Details:
+replayer sending one POST at a time through the upstream API, not the scorer.
+
+**Scorer ceiling** (`make scorer-ceiling`: scorer stopped, 20,000 real events queued on the fan-out stream, then
+drained): **343.5 events/s** with one scorer, 0 failures. Model calls were 21.1% of the drain time (full 100-event
+batches, amortized inference p50 0.60 ms), so the next bottleneck is the per-event work around the model: the event
+lookup on the upstream API, feature reads and the Postgres write. Details:
 [`reports/monitoring.md`](reports/monitoring.md).
 
 ## Engineering highlights
