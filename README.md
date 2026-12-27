@@ -2,6 +2,9 @@
 
 **Real-time fraud risk scoring with effectively-once scoring on an at-least-once payment event pipeline, with the full MLOps loop around the model:
 drift monitoring, shadow deployment, a promotion test with criteria fixed in advance, and a retraining trigger.**
+Effectively-once means: one score row per event and model version for every event delivered to the scorer, within
+the fan-out retention bound (1,000,000 messages) and while the feature store is readable; anything outside that is
+reported by `/reconcile` or lands in `score_failures`, never silently (see Known limitations).
 
 [![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://tripwire-fraud.streamlit.app/)
 [![CI](https://github.com/morningstar0521/tripwire/actions/workflows/ci.yml/badge.svg)](https://github.com/morningstar0521/tripwire/actions/workflows/ci.yml)
@@ -21,7 +24,7 @@ questions a production ML system has to answer, with measured evidence for each:
 |---|---|---|
 | Is the model actually good? | Time-ordered split, LR baseline, ablations, 3 seeds, calibration | PR-AUC **0.586 +/- 0.002** vs 0.167 for logistic regression |
 | Do training and serving compute the same features? | One shared feature package + parity tests | online == offline within 1e-9 (features) and 1e-12 (scores) |
-| What happens under duplicates, crashes and data loss? | `UNIQUE (event_id, model_version)` + `ON CONFLICT DO NOTHING` before `XACK`, `XAUTOCLAIM` retries, sweeper rebuild after a Redis wipe | scorer killed between INSERT and ACK, or the Redis stream database flushed twice mid-run -> still exactly one score row per event and model version |
+| What happens under duplicates, crashes and data loss? | `UNIQUE (event_id, model_version)` + `ON CONFLICT DO NOTHING` before `XACK`, `XAUTOCLAIM` retries, sweeper rebuild after a stream-database wipe | scorer killed between INSERT and ACK, or the Redis stream database flushed twice mid-run -> still exactly one score row per event and model version (within the fan-out retention bound, feature store readable: see Known limitations) |
 | How do we know when the model goes stale? | PSI drift on 16 features + recall on matured labels | rules fire and are logged with their inputs |
 | Can it keep up with a live stream? | Each stream batch scored in one model call; write-then-ACK per event | end to end **155 ms p95** at 50 events/s; **~220 events/s** sustained (ingest-limited) with the real model |
 | When is a new model allowed to replace the old one? | Shadow scoring + a promotion test fixed in advance | a negative control (identity features removed) rejected, a retrained challenger promoted, both on 5,000+ replayed events |
@@ -65,10 +68,11 @@ flowchart LR
 
 - **No fork, no copied code.** Tripwire runs the upstream processor from a versioned image
   (`ghcr.io/morningstar0521/idempotent-event-processor:v1.2`). v1.1 added one generic, opt-in feature: a fan-out
-  stream for downstream subscribers; v1.2 makes the sweeper re-deliver to it, so a Redis wipe no longer loses
-  events for subscribers. The upstream repo has no Tripwire-specific code (its README links here as a user).
+  stream for downstream subscribers; v1.2 makes the sweeper re-deliver to it, so a stream-database wipe no longer
+  loses events for subscribers. The upstream repo has no Tripwire-specific code (its README links here as a user).
 - **Why a separate stream:** upstream workers `XACK` + `XDEL` the main stream, and its invariants require that stream
-  to drain to zero, so a second consumer group there is impossible. `events:fanout` is written in the same `MULTI`.
+  to drain to zero, so a second consumer group there is impossible. `events:fanout` is written in the same `MULTI` as `events:stream`: by the relay since v1.1, and by the sweeper
+  since v1.2.
 - **Why a feature store:** the upstream payload schema is strict (merchant, amount, currency, payment id), so the
   replayer writes the raw IEEE-CIS row to Redis *before* posting the event. The scorer looks the event up through the
   public API, maps it to its transaction, and builds features with the same code used in training.
@@ -111,7 +115,7 @@ Full tables: [`reports/results.md`](reports/results.md), [`reports/seeds.md`](re
 | **Natural drift**, first 5,000 test rows | highest PSI 0.141 (D15): no feature crosses 0.20, no rule fires |
 | **Injected drift** (every amount x1.2, labelled `injected` in the database) | TransactionAmt PSI 0.308 -> `psi_review` logged |
 | **Shadow: negative control** (challenger with identity features removed, expected to lose; 5,000 events) | PR-AUC diff -0.056, 95% CI [-0.084, -0.028] -> **rejected** |
-| **Retrain on a window shifted forward** (offline, full test window) | PR-AUC 0.5885 -> 0.6323, recall @ 1% FPR 50.3% -> 53.3% |
+| **Retrain on a window shifted forward** (offline, full test window; the shadow result below uses other rows, see note) | PR-AUC 0.5885 -> 0.6323, recall @ 1% FPR 50.3% -> 53.3% |
 | **Shadow: retrained challenger** (20,000 events, 745 fraud) | +0.022 [+0.007, +0.037], McNemar p = 1e-13 -> **promoted** |
 | **Recall rule** on matured labels | 0.670 vs 0.755 on val (-11.3%) -> `recall_review` logged |
 | **Label delay** (simulated delays, the live recall rule) | immediate labels: fires on day 0.5. Chargeback-like delays (median 30 days): only 2% of fraud labels exist when the 16-day window ends, and the rule fires 16.8 days later (5 seeds: 16.2 to 21.0); with 30% fast fraud reports, 2.5 days later |
@@ -142,15 +146,18 @@ drove early stopping; the test window has more fraud). Details and caveats:
 
 End to end includes the whole upstream path (API, outbox, the relay's 100 ms poll interval, Redis stream) before
 Tripwire sees the event. With the tiny synthetic fixture model (inference p50 0.65 ms), the same pipeline measures
-95 ms p50 end to end (`make smoke`), so most of the 117 ms p50 is pipeline overhead, not the scorer.
+95 ms p50 end to end (`make smoke`). The relay's poll interval is the largest term in both numbers, so the
+comparison isolates the model's share: most of the 117 ms p50 is pipeline overhead, not the scorer.
 
-The scorer reads up to 100 events per stream read and scores them in one model call, then writes and ACKs
+The scorer reads up to 100 events per stream read (a fixed batch size in `scoring-service/consumer.py`, not a
+setting) and scores them in one model call, then writes and ACKs
 each event. Scoring one event at a time, the same run reached 13.3 s p95 end to end because the 4,117-tree model
 (~21 ms per call) could not keep up and the queue grew. With batching, batches grow when events back up, so the
 per-event cost falls as load rises.
 
 **Throughput** (`make throughput`, same machine, one fresh stack per rate): the scorer kept up at every step
-(50, 100, 200/s matched exactly, 0 failures). Asked for 400/s or full speed, input stopped at **~220 events/s**,
+(50, 100, 200/s matched exactly, 0 failures). Asked for 400/s or full speed (`REPLAY_RATE=0`: the replayer's unthrottled loop), input stopped at
+**~220 events/s**,
 and output matched it (220.4 out vs 221.2 in, median end to end under 0.5 s). The limit is the ingest side: one
 replayer sending one POST at a time through the upstream API, not the scorer. Details:
 [`reports/monitoring.md`](reports/monitoring.md).
