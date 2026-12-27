@@ -113,12 +113,17 @@ produced the calibrator and the review threshold; ablations are compared seed fo
 Reliability diagram (raw vs calibrated): [`reports/reliability_test.png`](reports/reliability_test.png).
 Calibration is not perfect on test: between predicted 0.1 and 0.7 the observed fraud rate is higher than
 predicted (about 0.36 observed at 0.25 predicted). The calibrator was fit on the cal window (fraud 3.05%) and the
-test window has more fraud (3.91%), so the likely cause is a prior shift; recalibrating on recent labels should reduce it.
+test window has more fraud (3.91%), so the likely cause is a prior shift. It is left as is on purpose: fitting a new
+calibrator on test labels would leak the test window, and every earlier window is older than test by construction
+(the retrain cycle calibrates on the second half of the old cal window, still before test). In production the fix
+is recalibrating on newer matured labels, and the label-delay simulation shows how long that wait is.
 
 - **Identity features add 0.021 PR-AUC** (3 seeds, ranges do not overlap). Serving-time coverage is the same as
   offline (the replay serves the test window as is): 20.9% of rows carry identity data and they hold 56.8% of the
   fraud. On those rows the lift is +0.025 in every seed; on rows without identity data it is still +0.014 (all
-  seeds positive), an indirect effect, since identity features are all missing there:
+  seeds positive). That is not identity being used for those rows (their identity features are all missing): the
+  model trained with identity features is a different model, with different splits on the other features. Coverage
+  matches offline by construction in the replay; real traffic would need its own coverage check:
   [`reports/identity_slices.md`](reports/identity_slices.md). **Velocity features show no net lift**
   (+0.001 over 3 seeds, inside seed noise), but by slice they do something: for uids with 1-2 earlier transactions
   in 7 days they add +0.012 PR-AUC (positive for all 3 seeds, above the no-uid control's noise), and for the most
@@ -228,7 +233,8 @@ the stream message would remove the per-event API lookup, but needs an upstream 
 
 ### Known limitations
 
-- **Calibration drift:** scores under-predict in the 0.1-0.7 band on the test window (see Results); not recalibrated.
+- **Calibration drift:** scores under-predict in the 0.1-0.7 band on the test window; not recalibrated because the
+  only newer labels are the test window's own (see the calibration note under Results).
 - **Redis is not durable for features:** the feature store (Redis db 1) uses the same AOF (fsync every second) as the
   streams. A Redis crash can lose the last second of feature writes; those events then fail into `score_failures`
   (visible, not silent) instead of being scored. The production fix is described under Architecture ("Feature
@@ -255,6 +261,11 @@ make drift-demo            # natural vs injected drift on 5,000 replayed test ro
 make retrain-cycle         # shifted retrain -> offline compare -> shadow on 20,000 rows -> promotion test
 make latency               # champion latency at a steady 50 events/s
 make throughput            # max sustained rate, one fresh stack per rate 50/100/200/400/max (~10 min)
+make scorer-ceiling        # the scorer alone, draining a 20,000-event backlog (~5 min)
+make cost-sensitivity      # review rate, precision, recall and cost over assumed review costs (seconds)
+make label-delay           # SIMULATED label delays: when does the recall rule fire? (seconds)
+make velocity-slices       # velocity features by activity slice, 3 seed pairs (seconds)
+make identity-slices       # identity coverage and lift with / without identity data, 3 seed pairs (seconds)
 ```
 
 `make showcase` runs the champion and the retrained challenger together and writes the aggregate dashboard
