@@ -5,7 +5,7 @@ RAW := data/raw
 
 .PHONY: help data prep fixture prep-fixture train ablations calibrate evaluate package m2 seeds seed-report notebook-check test \
 	fixture-model up down smoke replay drift drift-demo challenger shadow shadow-demo trigger retrain-cycle snapshot latency showcase \
-	wipe-check throughput cost-sensitivity label-delay scorer-ceiling
+	wipe-check throughput cost-sensitivity label-delay scorer-ceiling velocity-slices
 
 ## Show this list (default target: a bare `make` never starts a download)
 help:
@@ -48,6 +48,10 @@ cost-sensitivity:
 ## Real data: SIMULATED label delays (immediate, 7 d, chargeback, mixed): when does the recall rule fire?
 label-delay:
 	$(PY) -m monitoring.label_delay
+
+## Real data: champion vs the seed-matched no-velocity ablation on activity slices (where do velocity features help?)
+velocity-slices:
+	$(PY) -m training.velocity_slices
 
 ## threshold.json + reference_stats.json + MANIFEST.sha256 (scorer verifies hashes at startup)
 package:
