@@ -98,6 +98,9 @@ test window has more fraud (3.91%), so the likely cause is a prior shift; recali
   the top; without them its recall @ 1% FPR goes from 0.0% to 30.6%. LightGBM is unaffected.
 - **Cost-based review threshold** (review if `p * amount * C_fn > (1 - p) * C_review`, illustrative costs):
   precision 21.6%, recall 70.0%, review rate 12.7%, 86.8% of fraud amount caught.
+- **Cost sensitivity** (same scores, review cost swept from 1 to 50 per review): review rate 37.9% -> 2.8%, recall
+  87.1% -> 42.6%, precision 9.0% -> 59.2%. At every cost tested the rule is cheaper than both reviewing nothing and
+  reviewing everything. Nothing was tuned on test: [`reports/cost_sensitivity.md`](reports/cost_sensitivity.md).
 
 Full tables: [`reports/results.md`](reports/results.md), [`reports/seeds.md`](reports/seeds.md).
 
@@ -111,6 +114,7 @@ Full tables: [`reports/results.md`](reports/results.md), [`reports/seeds.md`](re
 | **Retrain on a window shifted forward** (offline, full test window) | PR-AUC 0.5885 -> 0.6323, recall @ 1% FPR 50.3% -> 53.3% |
 | **Shadow: retrained challenger** (20,000 events, 745 fraud) | +0.022 [+0.007, +0.037], McNemar p = 1e-13 -> **promoted** |
 | **Recall rule** on matured labels | 0.670 vs 0.755 on val (-11.3%) -> `recall_review` logged |
+| **Label delay** (simulated delays, the live recall rule) | immediate labels: fires on day 0.5. Chargeback-like delays (median 30 days): only 2% of fraud labels exist when the 16-day window ends, and the rule fires 16.8 days later (5 seeds: 16.2 to 21.0); with 30% fast fraud reports, 2.5 days later |
 | **Feature parity on real data** | PSI from the live online path equals offline PSI to 4 decimals |
 
 The promotion test uses two paired tests on the same events: a bootstrap CI on the PR-AUC difference (ranking) and
@@ -119,6 +123,10 @@ McNemar on review-decision correctness at the cost threshold (each event: was th
 The two retrain numbers differ because they measure different rows: +0.044 PR-AUC is offline on the full test
 window (44,290 rows); +0.022 is the shadow comparison on its first 20,000 replayed events, where both models
 scored the same events. The promotion decision comes from the shadow test.
+
+Label delay: every demo above matures labels at once. The simulation replays the champion's real decisions with
+delayed labels and runs the live rule only on labels matured by then. The recall gap to val exists from the first
+test day, so the delays measured are purely the wait for enough fraud labels: [`reports/label_delay.md`](reports/label_delay.md).
 
 The natural run did not drift enough to trigger anything, so the trigger demo uses a clearly labelled injected
 shift instead of claiming drift that is not there. The recall drop is partly built into the baseline (val also

@@ -1,4 +1,4 @@
-# Tripwire: monitoring, shadow, latency, throughput and recovery results
+# Tripwire: monitoring, shadow, latency, throughput, recovery, cost and label-delay results
 
 All runs below are local Docker Compose runs on an Apple M1 Pro (Docker VM: 10 CPUs, 8 GB), replaying rows of
 the IEEE-CIS **test window** (latest 7.5% by TransactionDT) through the Idempotent Event Processor. This is a
@@ -112,3 +112,40 @@ much higher last value). Single run per step.
 - `/reconcile`: replayed 1000, scored 1000, score_failures 0, unscored 0. Each event scored once.
 - Before v1.2 the sweeper re-sent stuck events only to the workers' stream, so events lost from the fan-out stream
   in a Redis crash were never scored, and the scorer stopped on NOGROUP until restarted.
+
+## 7. Cost-threshold sensitivity
+
+`make cost-sensitivity`, 27 Dec. Champion's calibrated scores on the full test window (44,290 rows, 1,733 fraud),
+C_fn = 1, review cost C_review swept over 1, 2, 5 (current), 10, 20, 50. Costs are assumptions, nothing is tuned on
+test, and the model's threshold stays at C_review = 5. The current row reproduces `results.md` exactly (precision
+21.6%, recall 70.0%, review rate 12.7%, fraud amount 86.8%).
+- Review rate 37.9% -> 2.8%, recall 87.1% -> 42.6%, precision 9.0% -> 59.2% from the cheapest to the dearest review.
+- Cost relative to reviewing nothing: 9.8% (C_review 1) to 64.7% (C_review 50); relative to reviewing everything:
+  61.5% to 8.2%. The rule beats both trivial policies at every cost tested, so the known calibration gap does not
+  flip the decision at any of these prices.
+- Table: [`cost_sensitivity.md`](cost_sensitivity.md).
+
+## 8. Label delay (simulation)
+
+`make label-delay`, 27 Dec. The champion's real review decisions on the test window (16.1 days of transaction
+time), fraud labels delayed by assumed scenarios, the live recall rule (`evaluate_recall`: last 5,000 matured
+decisions, at least 50 matured fraud labels, 5% relative drop vs val 0.755) evaluated every 6 hours on matured
+labels only. Random scenarios: 5 seeds, median (range).
+
+| Scenario | Fraud labels matured when traffic ends | Rule first fires (day) | Extra delay vs immediate |
+|---|---|---|---|
+| immediate | 100% | 0.5 | - |
+| fixed 7 days | 57% | 7.5 | 7.0 days |
+| chargeback, lognormal median 30 days | 2% | 17.2 (16.8 to 21.5) | 16.8 days (16.2 to 21.0) |
+| 30% fast reports (mean 2 days) + 70% chargeback | 28% | 3.0 (2.8 to 4.2) | 2.5 days (2.2 to 3.8) |
+
+- The median firing day is within 0.2 days of the first moment the rule has 50 matured fraud labels (at least one
+  chargeback seed fired about 4 days after it could first evaluate: small samples are noisy). The recall gap to
+  val is present from the first test day (val drove early stopping and the test window has more
+  fraud), so these numbers measure the wait for labels, not how fast a mid-window decay would be noticed.
+- Why a recall rule: it needs only fraud labels. Legitimate transactions are confirmed only when the dispute window
+  closes, so a precision-based rule would wait far longer.
+- Shortening the wait: early proxy labels (fraud reports, issuer alerts), label-free input monitoring (PSI, already
+  running), or a lower minimum-positives at the cost of noisier firing. Early-reported fraud can be a biased subset.
+- Table: [`label_delay.md`](label_delay.md).
+
