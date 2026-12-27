@@ -164,7 +164,8 @@ def test_scorer_ceiling_script():
     script = ROOT / "scripts/scorer_ceiling.sh"
     subprocess.run(["bash", "-n", str(script)], check=True)
     s = script.read_text()
-    assert "--profile replay --profile shadow build" in s
-    assert s.index("$DC stop scorer") < s.index("run --rm -T replayer") < s.index("$DC start scorer")   # backlog, then drain
+    assert "--profile replay build scorer replayer" in s     # only what it uses: no dashboard, no shadow scorer
+    assert "$DC up -d scorer ep-relay ep-worker" in s   # the relay is not a scorer dependency but fills the stream
+    assert s.index("$DC stop scorer") < s.index("run --rm --no-deps -T replayer") < s.index("$DC start scorer")   # backlog, then drain
     assert "XLEN events:fanout" in s and "SCORER CEILING" in s
     assert "\nscorer-ceiling:" in (ROOT / "Makefile").read_text()

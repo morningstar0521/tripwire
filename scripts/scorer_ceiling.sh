@@ -21,9 +21,9 @@ q() { $DC exec -T postgres psql -U postgres -d tripwire -Atc "$1"; }
 fanout() { $DC exec -T redis redis-cli -n 0 XLEN events:fanout; }
 
 echo "machine: $(sysctl -n machdep.cpu.brand_string 2>/dev/null || uname -m); Docker VM: $(docker info --format '{{.NCPU}} CPUs, {{.MemTotal}} bytes')"
-$DC --profile replay --profile shadow build >/dev/null
+$DC --profile replay build scorer replayer   # only what this script uses (no dashboard, no shadow scorer)
 $DC down -v --remove-orphans >/dev/null 2>&1 || true
-$DC up -d >/dev/null
+$DC up -d scorer ep-relay ep-worker >/dev/null   # + postgres, redis, ep-api via depends_on; the relay fills events:fanout
 start=$SECONDS
 until curl -fsS localhost:8000/health 2>/dev/null | grep -q '"status":"ok"'; do
   (( SECONDS - start < 300 )) || { $DC logs --tail 40 scorer; exit 1; }
@@ -31,7 +31,7 @@ until curl -fsS localhost:8000/health 2>/dev/null | grep -q '"status":"ok"'; do
 done
 echo "== backlog: stop scorer, replay $ROWS rows unthrottled"
 $DC stop scorer >/dev/null
-REPLAY_LIMIT=$ROWS REPLAY_RATE=0 $DC --profile replay run --rm -T replayer | tail -1
+REPLAY_LIMIT=$ROWS REPLAY_RATE=0 $DC --profile replay run --rm --no-deps -T replayer | tail -1   # --no-deps: keep the scorer stopped
 start=$SECONDS
 until [ "$(fanout)" -ge "$ROWS" ]; do
   (( SECONDS - start < 600 )) || { echo "only $(fanout) of $ROWS on events:fanout"; exit 1; }
