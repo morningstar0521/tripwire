@@ -5,7 +5,7 @@ RAW := data/raw
 
 .PHONY: help data prep fixture prep-fixture train ablations calibrate evaluate package m2 seeds seed-report notebook-check test \
 	fixture-model up down smoke replay drift drift-demo challenger shadow shadow-demo trigger retrain-cycle snapshot latency showcase \
-	wipe-check throughput cost-sensitivity label-delay scorer-ceiling velocity-slices
+	wipe-check throughput cost-sensitivity label-delay scorer-ceiling velocity-slices identity-slices
 
 ## Show this list (default target: a bare `make` never starts a download)
 help:
@@ -48,6 +48,11 @@ cost-sensitivity:
 ## Real data: SIMULATED label delays (immediate, 7 d, chargeback, mixed): when does the recall rule fire?
 label-delay:
 	$(PY) -m monitoring.label_delay
+
+## Real data: identity coverage of the test window + champion vs no-identity ablation with/without identity data (3 seeds)
+identity-slices:
+	$(PY) -m training.identity_slices --pairs 42:artifacts/champion:artifacts/ablations/no_identity \
+	  7:artifacts/seeds/full_s7:artifacts/seeds/no_identity_s7 123:artifacts/seeds/full_s123:artifacts/seeds/no_identity_s123
 
 ## Real data: champion vs the seed-matched no-velocity ablation on activity slices (where do velocity features help?)
 velocity-slices:
