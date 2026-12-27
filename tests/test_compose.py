@@ -156,3 +156,15 @@ def test_throughput_script():
     assert "--profile replay --profile shadow build" in s
     assert "THROUGHPUT" in s
     assert "\nthroughput:" in (ROOT / "Makefile").read_text()
+
+
+def test_scorer_ceiling_script():
+    import subprocess
+
+    script = ROOT / "scripts/scorer_ceiling.sh"
+    subprocess.run(["bash", "-n", str(script)], check=True)
+    s = script.read_text()
+    assert "--profile replay --profile shadow build" in s
+    assert s.index("$DC stop scorer") < s.index("run --rm -T replayer") < s.index("$DC start scorer")   # backlog, then drain
+    assert "XLEN events:fanout" in s and "SCORER CEILING" in s
+    assert "\nscorer-ceiling:" in (ROOT / "Makefile").read_text()

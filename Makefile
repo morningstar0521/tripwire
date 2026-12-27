@@ -5,7 +5,7 @@ RAW := data/raw
 
 .PHONY: help data prep fixture prep-fixture train ablations calibrate evaluate package m2 seeds seed-report notebook-check test \
 	fixture-model up down smoke replay drift drift-demo challenger shadow shadow-demo trigger retrain-cycle snapshot latency showcase \
-	wipe-check throughput cost-sensitivity label-delay
+	wipe-check throughput cost-sensitivity label-delay scorer-ceiling
 
 ## Show this list (default target: a bare `make` never starts a download)
 help:
@@ -141,6 +141,10 @@ latency:
 ## Real data only (Mac): max sustained throughput, one fresh stack per rate 50/100/200/400/max (~10 min)
 throughput:
 	scripts/throughput.sh
+
+## Real data only (Mac): the scorer's own ceiling, draining a 20,000-event backlog with no replayer in the way (~5 min)
+scorer-ceiling:
+	scripts/scorer_ceiling.sh
 
 ## Docker, fixture data: two Redis wipes mid-run, every event still scored once (Event Processor v1.2 sweeper)
 wipe-check:
